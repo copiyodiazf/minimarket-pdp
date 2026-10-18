@@ -61,13 +61,6 @@
           <span class="text-lg">⚙️</span>
           Configuración
         </RouterLink>
-        <RouterLink
-          to="/"
-          class="w-full flex items-center gap-3 px-4 py-3 rounded-xl font-body text-sm text-white/60 hover:text-white hover:bg-white/15 transition-all duration-200"
-        >
-          <span class="text-lg">🌐</span>
-          Ver tienda
-        </RouterLink>
         <button
           @click="logout"
           class="w-full flex items-center gap-3 px-4 py-3 rounded-xl font-body text-sm text-white/60 hover:text-red-300 hover:bg-red-400/20 transition-all duration-200"

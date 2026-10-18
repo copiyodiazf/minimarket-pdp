@@ -91,7 +91,7 @@ function crearHoja(wb, ctx, nombre, { titulo, tema = 'verde', anchos, apaisada =
   ws.getRow(1).height = 34
   ws.mergeCells(2, 1, 2, nc)
   const su = ws.getCell(2, 1)
-  su.value = `CEKETO  ·  ${ctx.periodoTxt}${ctx.filtroTxt ? '  ·  ' + ctx.filtroTxt : ''}  ·  Generado el ${ctx.generado}`
+  su.value = `Minimarket Parque de Príncipes  ·  ${ctx.periodoTxt}${ctx.filtroTxt ? '  ·  ' + ctx.filtroTxt : ''}  ·  Generado el ${ctx.generado}`
   su.font = { size: 9, italic: true, color: { argb: 'FF' + C.gris } }
   su.fill = relleno(C.crema)
   su.alignment = { vertical: 'middle', indent: 1 }
@@ -102,7 +102,7 @@ function crearHoja(wb, ctx, nombre, { titulo, tema = 'verde', anchos, apaisada =
     fitToPage: true, fitToWidth: 1, fitToHeight: 0,
     margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.6, header: 0.2, footer: 0.3 },
   }
-  ws.headerFooter = { oddFooter: `&L&8CEKETO · Reporte de gestión&C&8${nombre}&R&8Página &P de &N` }
+  ws.headerFooter = { oddFooter: `&L&8Minimarket Parque de Príncipes · Reporte de gestión&C&8${nombre}&R&8Página &P de &N` }
   Object.assign(ws, { _nc: nc, _t: t })
   return ws
 }
@@ -376,7 +376,7 @@ export async function generarExcelReporte(d) {
   const neto = ingresos - gastosTot
 
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'CEKETO'; wb.created = ahora
+  wb.creator = 'Minimarket Parque de Príncipes'; wb.created = ahora
   wb.calcProperties.fullCalcOnLoad = true
 
   // Índice de hojas (se completa en la portada)
@@ -400,7 +400,7 @@ export async function generarExcelReporte(d) {
 
   // ── PORTADA ───────────────────────────────────────────────────────────────
   {
-    const ws = crearHoja(wb, ctx, 'Portada', { titulo: 'CEKETO — REPORTE DE GESTIÓN', tema: 'verde', anchos: [16, 16, 16, 16, 16, 16, 16, 16], apaisada: false })
+    const ws = crearHoja(wb, ctx, 'Portada', { titulo: 'MINIMARKET PARQUE DE PRÍNCIPES — REPORTE DE GESTIÓN', tema: 'verde', anchos: [16, 16, 16, 16, 16, 16, 16, 16], apaisada: false })
     const r = ws.addRow([ctx.periodoTxt])
     ws.mergeCells(r.number, 1, r.number, 8)
     r.getCell(1).font = { bold: true, size: 13, color: { argb: 'FF' + C.tinta } }
@@ -1026,7 +1026,7 @@ export async function generarExcelReporte(d) {
   const a = document.createElement('a')
   const hoy = ymdAR(ahora)
   a.href = url
-  a.download = `CEKETO_reporte_${d.filtros?.desde || 'inicio'}_al_${d.filtros?.hasta || hoy}.xlsx`
+  a.download = `Minimarket_reporte_${d.filtros?.desde || 'inicio'}_al_${d.filtros?.hasta || hoy}.xlsx`
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 2000)
 }

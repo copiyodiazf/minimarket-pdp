@@ -73,7 +73,7 @@ function hojaXL(wb, nombre, titulo, subtitulo, anchos) {
   ws.getRow(2).height = 18
   ws.addRow([]).height = 6
   ws.pageSetup = { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.6, header: 0.2, footer: 0.3 } }
-  ws.headerFooter = { oddFooter: '&L&8CEKETO · Cuentas corrientes&R&8Página &P de &N' }
+  ws.headerFooter = { oddFooter: '&L&8Minimarket Parque de Príncipes · Cuentas corrientes&R&8Página &P de &N' }
   ws._nc = nc
   return ws
 }
@@ -120,7 +120,7 @@ function pdfBase(titulo, subtitulo) {
   doc.text(titulo, 12, 11)
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9)
   doc.text(subtitulo, 12, 18)
-  doc.setFontSize(8); doc.text('CEKETO', W - 12, 11, { align: 'right' })
+  doc.setFontSize(8); doc.text('Minimarket Parque de Príncipes', W - 12, 11, { align: 'right' })
   doc.setTextColor(0, 0, 0)
   return doc
 }
@@ -129,7 +129,7 @@ function pdfPies(doc) {
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight()
   for (let i = 1; i <= total; i++) {
     doc.setPage(i); doc.setFontSize(8); doc.setTextColor(...rgb(GRIS))
-    doc.text(`CEKETO · Cuentas corrientes · Generado el ${generado()}`, 12, H - 7)
+    doc.text(`Minimarket Parque de Príncipes · Cuentas corrientes · Generado el ${generado()}`, 12, H - 7)
     doc.text(`Página ${i} de ${total}`, W - 12, H - 7, { align: 'right' })
   }
 }
@@ -177,8 +177,8 @@ function datosGeneral(cuentas) {
 
 export async function excelGeneral(cuentas) {
   const D = datosGeneral(cuentas)
-  const wb = new ExcelJS.Workbook(); wb.creator = 'CEKETO'
-  const ws = hojaXL(wb, 'Cuentas corrientes', 'CUENTAS CORRIENTES — INFORME GENERAL', `CEKETO  ·  Saldos al ${fechaAR(hoyAR())}  ·  Generado el ${generado()}`, [32, 16, 12, 15, 15, 16, 20, 14, 12])
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Minimarket Parque de Príncipes'
+  const ws = hojaXL(wb, 'Cuentas corrientes', 'CUENTAS CORRIENTES — INFORME GENERAL', `Minimarket Parque de Príncipes  ·  Saldos al ${fechaAR(hoyAR())}  ·  Generado el ${generado()}`, [32, 16, 12, 15, 15, 16, 20, 14, 12])
   const fm = [null, null, 'u', 'pesos', 'pesos', 'pesos', null, 'fecha', 'u']
   const resumen = [
     ['Clientes: nos deben', D.nosDeben, `${D.conDeuda} cliente(s) con deuda`],
@@ -199,7 +199,7 @@ export async function excelGeneral(cuentas) {
   }
   ws.addRow([]); const nota = ws.addRow(['Saldo = cargos menos pagos. Cliente con saldo positivo: nos debe. Proveedor con saldo positivo: le debemos. Ordenado de mayor a menor deuda.'])
   ws.mergeCells(nota.number, 1, nota.number, 9); nota.getCell(1).font = { size: 9, italic: true, color: { argb: 'FF' + GRIS } }
-  await descargarXL(wb, `CEKETO_cuentas_corrientes_${hoyAR()}.xlsx`)
+  await descargarXL(wb, `Minimarket_cuentas_corrientes_${hoyAR()}.xlsx`)
 }
 
 export function pdfGeneral(cuentas) {
@@ -235,7 +235,7 @@ export function pdfGeneral(cuentas) {
   const nota = 'Saldo = cargos menos pagos. Cliente con saldo positivo: nos debe. Proveedor con saldo positivo: le debemos. Ordenado de mayor a menor deuda.'
   doc.text(doc.splitTextToSize(nota, doc.internal.pageSize.getWidth() - 24), 12, y)
   pdfPies(doc)
-  doc.save(`CEKETO_cuentas_corrientes_${hoyAR()}.pdf`)
+  doc.save(`Minimarket_cuentas_corrientes_${hoyAR()}.pdf`)
 }
 
 // ═══ 2) ESTADO DE CUENTA (un cliente o proveedor) ════════════════════════════
@@ -244,8 +244,8 @@ const nombreArchivo = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').re
 export async function excelEstado(cuenta, movimientos, desde, hasta) {
   const E = prepararEstado(movimientos, desde, hasta)
   const tipo = cuenta.tipo === 'cliente' ? 'Cliente' : 'Proveedor'
-  const wb = new ExcelJS.Workbook(); wb.creator = 'CEKETO'
-  const ws = hojaXL(wb, 'Estado de cuenta', `ESTADO DE CUENTA — ${cuenta.nombre.toUpperCase()}`, `CEKETO  ·  ${tipo}${cuenta.telefono ? ' · Tel. ' + cuenta.telefono : ''}  ·  ${textoPeriodo(desde, hasta)}  ·  Generado el ${generado()}`, [13, 46, 16, 15, 15, 16])
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Minimarket Parque de Príncipes'
+  const ws = hojaXL(wb, 'Estado de cuenta', `ESTADO DE CUENTA — ${cuenta.nombre.toUpperCase()}`, `Minimarket Parque de Príncipes  ·  ${tipo}${cuenta.telefono ? ' · Tel. ' + cuenta.telefono : ''}  ·  ${textoPeriodo(desde, hasta)}  ·  Generado el ${generado()}`, [13, 46, 16, 15, 15, 16])
   const fmR = [null, null, null, 'pesos', null, null]
   encXL(ws, ['Resumen', '', '', 'Monto', '', ''])
   ws.mergeCells(ws.rowCount, 1, ws.rowCount, 3); ws.mergeCells(ws.rowCount, 4, ws.rowCount, 6)
@@ -269,7 +269,7 @@ export async function excelEstado(cuenta, movimientos, desde, hasta) {
   E.filas.forEach((x, i) => filaXL(ws, [fechaXL(x.fecha), x.concepto, x.metodo, x.cargo, x.pago, x.saldo], fm, { alt: i % 2 === 1 }))
   if (!E.filas.length) { const r = ws.addRow(['Sin movimientos en el período']); ws.mergeCells(r.number, 1, r.number, 6) }
   filaXL(ws, ['', 'TOTALES DEL PERÍODO', '', E.cargos, E.pagos, E.final], fm, { fondo: VERDE_SUAVE, negrita: true })
-  await descargarXL(wb, `CEKETO_estado_de_cuenta_${nombreArchivo(cuenta.nombre)}_${hasta || hoyAR()}.xlsx`)
+  await descargarXL(wb, `Minimarket_estado_de_cuenta_${nombreArchivo(cuenta.nombre)}_${hasta || hoyAR()}.xlsx`)
 }
 
 export function pdfEstado(cuenta, movimientos, desde, hasta) {
@@ -302,5 +302,5 @@ export function pdfEstado(cuenta, movimientos, desde, hasta) {
     },
   })
   pdfPies(doc)
-  doc.save(`CEKETO_estado_de_cuenta_${nombreArchivo(cuenta.nombre)}_${hasta || hoyAR()}.pdf`)
+  doc.save(`Minimarket_estado_de_cuenta_${nombreArchivo(cuenta.nombre)}_${hasta || hoyAR()}.pdf`)
 }

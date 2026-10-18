@@ -1,894 +1,620 @@
 <template>
-  <div class="p-8">
-    <!-- Header -->
-    <div class="mb-8 flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h1 class="font-display text-3xl font-bold text-gray-900">Registrar Venta</h1>
-        <p class="font-body text-gray-500 mt-1">Venta en el local mediante código de barras o selector</p>
-      </div>
-      <!-- Estado impresora -->
-      <div class="flex items-center gap-3">
-        <div class="flex items-center gap-2 font-body text-sm">
-          <span :class="impresoraConectada ? 'bg-teal' : 'bg-gray-300'" class="w-2.5 h-2.5 rounded-full"></span>
-          <span :class="impresoraConectada ? 'text-teal' : 'text-gray-400'">
-            {{ impresoraConectada ? 'Impresora conectada' : 'Impresora desconectada' }}
-          </span>
-        </div>
-        <button
-          v-if="!impresoraConectada"
-          @click="conectar"
-          class="px-4 py-2 bg-brand-green text-white font-body text-sm rounded-xl hover:bg-brand-green/80 transition-colors"
-        >Conectar impresora</button>
-      </div>
-      <p v-if="impresoraError" class="w-full text-red-400 text-xs font-body">{{ impresoraError }}</p>
-    </div>
+  <div class="p-4 sm:p-6 lg:p-8 max-w-[1400px] mx-auto">
 
-    <!-- Pedidos web que todavía NO mandaron el WhatsApp (el cliente pudo arrepentirse) -->
-    <div v-if="pedidosSinWhatsApp.length" class="mb-6 bg-white/70 border-2 border-dashed border-gray-300 rounded-2xl p-5">
-      <div class="flex items-start justify-between gap-3 mb-3">
-        <div>
-          <h2 class="font-display text-lg font-semibold text-gray-700 flex items-center gap-2">
-            ⏳ Esperando el WhatsApp del cliente
-            <span class="bg-gray-200 text-gray-700 text-sm font-bold rounded-full px-2.5 py-0.5">{{ pedidosSinWhatsApp.length }}</span>
-          </h2>
-          <p class="font-body text-xs text-gray-500 mt-1 max-w-2xl">
-            Armaron el pedido en la web pero todavía no sabemos si mandaron el WhatsApp.
-            Cuando te llegue el mensaje con el N° de pedido, tocá <b>Llegó el WhatsApp</b> y pasa a pendientes.
-            Si no llega, no hace falta hacer nada: a los 3 días desaparece de acá.
-          </p>
-        </div>
-        <button @click="cargarPedidosPendientes" class="text-gray-400 hover:text-teal text-sm font-body whitespace-nowrap">↻ Actualizar</button>
-      </div>
-      <div class="divide-y divide-gray-100">
-        <div v-for="p in pedidosSinWhatsApp" :key="p.id" class="py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span class="font-display font-bold text-gray-900">#{{ p.id }}</span>
-          <span class="font-body text-sm text-gray-700 flex-1 min-w-[10rem]">
-            {{ p.nombre }} <span class="text-gray-400">· {{ cuandoPedido(p.fecha) }} · {{ p.items?.length || 0 }} item(s)</span>
-            <span v-if="p.fecha_entrega" class="ml-1 px-2 py-0.5 rounded-full text-xs bg-[#885784]/10 text-[#885784] font-semibold whitespace-nowrap">
-              🎂 Encargo para el {{ fechaCorta(p.fecha_entrega) }} · seña ${{ parseFloat(p.sena_monto || 0).toLocaleString('es-AR') }}
-            </span>
-          </span>
-          <span class="font-body text-sm font-semibold text-gray-700">${{ parseFloat(p.total).toLocaleString('es-AR') }}</span>
-          <button
-            @click="marcarWhatsApp(p)"
-            :disabled="confirmandoWa === p.id"
-            class="px-3 py-1.5 bg-[#25D366] text-white rounded-lg font-body text-sm font-medium hover:brightness-95 transition disabled:opacity-50"
-          >{{ confirmandoWa === p.id ? 'Guardando...' : '✓ Llegó el WhatsApp' }}</button>
-          <button
-            v-if="p.fecha_entrega && !p.sena_venta_id"
-            @click="abrirSena(p)"
-            class="px-3 py-1.5 bg-[#885784] text-white rounded-lg font-body text-sm font-medium hover:brightness-95 transition"
-          >💵 Registrar seña</button>
-          <button
-            @click="pedidoARechazar = p"
-            class="px-3 py-1.5 border border-gray-200 text-gray-400 rounded-lg font-body text-sm hover:border-red-200 hover:text-red-400 transition-colors"
-          >Descartar</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Pedidos online pendientes (ya llegó el WhatsApp) -->
-    <div v-if="pedidosPendientes.length" class="mb-6 bg-white border-2 border-keto-orange/40 rounded-2xl p-5">
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="font-display text-lg font-semibold text-gray-900 flex items-center gap-2">
-          🛎️ Pedidos online pendientes
-          <span class="bg-keto-orange text-gray-900 text-sm font-bold rounded-full px-2.5 py-0.5">{{ pedidosPendientes.length }}</span>
-        </h2>
-        <button @click="cargarPedidosPendientes" class="text-gray-400 hover:text-teal text-sm font-body">↻ Actualizar</button>
-      </div>
-      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        <div
-          v-for="p in pedidosPendientes"
-          :key="p.id"
-          class="border rounded-xl p-4 flex flex-col"
-          :class="pedidoActivo?.id === p.id ? 'border-teal bg-teal/5' : 'border-gray-200'"
-        >
-          <div class="flex items-start justify-between gap-2 mb-2">
-            <div>
-              <p class="font-body font-semibold text-gray-900 leading-tight">{{ p.nombre }}</p>
-              <p class="font-body text-xs text-gray-400">#{{ p.id }} · {{ formatHora(p.fecha) }}</p>
-            </div>
-            <span class="font-display font-bold text-teal text-sm whitespace-nowrap">${{ parseFloat(p.total).toLocaleString('es-AR') }}</span>
-          </div>
-          <div class="flex flex-wrap gap-1.5 mb-3">
-            <span class="px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-600">
-              {{ p.tipo_entrega === 'envio' ? '🛵 Envío' : '🏪 Retiro' }}
-            </span>
-            <span class="px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-600">
-              {{ metodosPago.find(m => m.value === p.metodo_pago)?.label || p.metodo_pago }}
-            </span>
-            <span class="px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-600">{{ p.items?.length || 0 }} item(s)</span>
-          </div>
-          <!-- Encargo: día de entrega y seña -->
-          <div v-if="p.fecha_entrega" class="mb-3 rounded-lg px-3 py-2 text-xs font-body"
-               :class="p.fecha_entrega <= hoyISO ? 'bg-keto-orange/15 text-gray-900' : 'bg-[#885784]/10 text-gray-700'">
-            <p class="font-semibold">
-              🎂 Encargo para el {{ fechaLarga(p.fecha_entrega) }}
-              <span v-if="p.fecha_entrega === hoyISO" class="text-ck-naranja-t">· ES HOY</span>
-              <span v-else-if="p.fecha_entrega < hoyISO" class="text-red-500">· ya pasó el día</span>
-            </p>
-            <p v-if="p.sena_venta_id" class="mt-0.5">
-              ✓ Seña cobrada ${{ parseFloat(p.sena_monto).toLocaleString('es-AR') }} ·
-              saldo <b>${{ (parseFloat(p.total) - parseFloat(p.sena_monto)).toLocaleString('es-AR') }}</b>
-            </p>
-            <p v-else class="mt-0.5 flex items-center justify-between gap-2">
-              <span>⚠️ Seña pendiente: ${{ parseFloat(p.sena_monto || 0).toLocaleString('es-AR') }}</span>
-              <button @click="abrirSena(p)" class="px-2 py-1 bg-[#885784] text-white rounded-md font-medium hover:brightness-95">💵 Registrar seña</button>
-            </p>
-          </div>
-          <div class="mb-3 space-y-1 text-xs">
-            <a
-              v-if="p.telefono"
-              :href="waLink(p.telefono)"
-              target="_blank"
-              rel="noopener"
-              class="inline-flex items-center gap-1 text-[#128C7E] hover:underline font-medium"
-              title="Escribir por WhatsApp"
-            >💬 {{ p.telefono }}</a>
-            <p v-if="p.tipo_entrega === 'envio' && p.direccion" class="text-gray-500">
-              📍 {{ p.direccion }}{{ p.localidad ? ', ' + p.localidad : '' }}
-            </p>
-          </div>
-          <div class="mt-auto flex gap-2">
-            <button
-              @click="cargarPedidoEnPOS(p)"
-              class="flex-1 py-2 bg-teal text-white rounded-lg font-body text-sm font-medium hover:bg-teal/80 transition-colors"
-            >{{ pedidoActivo?.id === p.id ? '✓ Cargado' : 'Cargar' }}</button>
-            <button
-              @click="pedidoARechazar = p"
-              class="px-3 py-2 border border-red-200 text-red-400 rounded-lg font-body text-sm hover:bg-red-50 transition-colors"
-            >Rechazar</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="grid lg:grid-cols-2 gap-8">
-      <!-- Panel izquierdo: agregar producto -->
-      <div class="space-y-4">
-
-        <!-- Scanner de código de barras -->
-        <div class="bg-white border border-gray-200 rounded-2xl p-6">
-          <h2 class="font-display text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
-            <span>🔫</span> Lector de código de barras
-          </h2>
-          <p class="font-body text-xs text-gray-400 mb-3">
-            Hacé click en el campo y pasá el producto por el lector
-          </p>
-          <div class="flex gap-3">
-            <input
-              ref="barcodeInput"
-              v-model="barcodeRaw"
-              @input="onBarcodeInput"
-              @keydown.enter.prevent="buscarPorBarcode"
-              type="text"
-              placeholder="Escaneá o escribí el código"
-              class="flex-1 px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 text-gray-800 font-mono text-sm
-                     focus:outline-none focus:border-teal transition-colors"
-              autofocus
-            />
-            <button
-              @click="buscarPorBarcode"
-              class="px-5 py-3 bg-teal text-white rounded-xl font-body text-sm hover:bg-teal/80 transition-colors"
-            >Buscar</button>
-          </div>
-          <p v-if="barcodeError" class="text-red-400 text-xs mt-2 font-body">{{ barcodeError }}</p>
-
-          <!-- No está cargado pero figura en el catálogo de códigos de barras -->
-          <div v-if="altaCatalogo" class="mt-4 bg-oro/15 border border-oro rounded-xl p-4">
-            <p class="font-body text-xs text-gray-500 mb-1">No está cargado. En el catálogo figura como:</p>
-            <p class="font-body text-sm font-semibold text-gray-900">{{ altaCatalogo.descripcion }}</p>
-            <p class="font-body text-xs text-gray-500 mb-3">
-              {{ altaCatalogo.ean }} · {{ altaCatalogo.categoria || 'Sin categoría' }}
-              <span v-if="altaCatalogo.precio_ref_sgo"> · en Santiago se vende a ${{ altaCatalogo.precio_ref_sgo.toLocaleString('es-AR') }}</span>
-            </p>
-            <template v-if="esAdminVentas">
-              <div class="grid grid-cols-2 gap-3">
-                <div>
-                  <label class="block font-body text-xs text-gray-500 mb-1">Precio de venta</label>
-                  <input v-model.number="altaCatalogo.precio" type="number" min="0" step="10"
-                    class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-gray-800 font-body text-sm focus:outline-none focus:border-teal" />
-                </div>
-                <div>
-                  <label class="block font-body text-xs text-gray-500 mb-1">¿Cuántas hay?</label>
-                  <input v-model.number="altaCatalogo.stock" type="number" min="1"
-                    class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-gray-800 font-body text-sm focus:outline-none focus:border-teal" />
-                </div>
-              </div>
-              <div class="flex gap-2 mt-3">
-                <button @click="darDeAltaYAgregar" :disabled="altaCatalogo.guardando"
-                  class="flex-1 px-4 py-2 bg-teal text-white rounded-xl font-body text-sm font-medium hover:bg-teal/80 transition-colors disabled:opacity-50">
-                  Dar de alta y agregar a la venta</button>
-                <button @click="altaCatalogo = null; barcodeInput?.focus()" class="px-3 py-2 text-gray-400 hover:text-red-400 text-lg">✕</button>
-              </div>
-              <p v-if="altaCatalogo.error" class="text-red-500 text-xs mt-2 font-body">{{ altaCatalogo.error }}</p>
-            </template>
-            <p v-else class="font-body text-xs text-gray-700">Pedile al encargado que lo dé de alta para poder venderlo.</p>
-          </div>
-
-          <!-- Producto encontrado por barcode -->
-          <div v-if="productoEscaneado" class="mt-4 bg-teal/10 border border-teal/30 rounded-xl p-4">
-            <p class="font-body text-sm font-semibold text-gray-900 mb-1">{{ productoEscaneado.nombre }}</p>
-            <p class="font-body text-xs text-gray-400 mb-3">{{ productoEscaneado.codigo }} · ${{ parseFloat(productoEscaneado.precio).toLocaleString('es-AR') }}</p>
-            <div class="flex gap-3 items-center">
-              <div class="flex-1">
-                <label class="block font-body text-xs text-gray-400 mb-1">Cantidad</label>
-                <input
-                  ref="cantidadBarcodeInput"
-                  v-model.number="cantidadBarcode"
-                  type="number"
-                  min="1"
-                  @keydown.enter.prevent="agregarDesdeBarcode"
-                  class="w-full px-4 py-2 rounded-xl bg-white border border-teal/40 text-gray-800 font-body
-                         focus:outline-none focus:border-teal transition-colors"
-                />
-              </div>
-              <button
-                @click="agregarDesdeBarcode"
-                class="px-5 py-2 bg-teal text-white rounded-xl font-body text-sm font-medium hover:bg-teal/80 transition-colors mt-5"
-              >+ Agregar</button>
-              <button
-                @click="productoEscaneado = null; barcodeInput?.focus()"
-                class="px-3 py-2 text-gray-400 hover:text-red-400 transition-colors mt-5 text-lg"
-              >✕</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Selector por categoría + grid de productos -->
-        <div class="bg-white border border-gray-200 rounded-2xl p-4">
-          <!-- Tabs de categorías -->
-          <div class="flex flex-wrap gap-2 mb-4">
-            <button
-              v-for="cat in categoriasConProductos"
-              :key="cat.codigo"
-              @click="categoriaActiva = cat.codigo"
-              class="px-3 py-1.5 rounded-xl font-body text-sm border-2 transition-all duration-200"
-              :class="categoriaActiva === cat.codigo
-                ? 'bg-teal border-teal text-white font-semibold'
-                : 'border-gray-200 text-gray-500 hover:border-teal/50'"
-            >{{ cat.nombre }}</button>
-          </div>
-
-          <!-- Grid de productos -->
-          <div class="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-72 overflow-y-auto pr-1">
-            <button
-              v-for="prod in productosFiltrados"
-              :key="prod.id"
-              @click="agregarAlCarrito(prod, 1)"
-              class="flex flex-col items-center gap-1 p-2 rounded-xl border border-gray-200
-                     hover:border-teal hover:bg-teal/5 active:scale-95 transition-all duration-150 text-center"
-            >
-              <div class="w-full aspect-square rounded-lg overflow-hidden bg-gray-100">
-                <img
-                  v-if="prod.imagen"
-                  :src="prod.imagen"
-                  :alt="prod.nombre"
-                  class="w-full h-full object-cover"
-                />
-                <div v-else class="w-full h-full flex items-center justify-center text-gray-300 text-2xl">🛒</div>
-              </div>
-              <p class="font-body text-xs text-gray-800 leading-tight line-clamp-2 w-full">{{ prod.nombre }}</p>
-              <p class="font-body text-xs font-bold text-teal">${{ parseFloat(prod.precio).toLocaleString('es-AR') }}</p>
-            </button>
-          </div>
-        </div>
-
+    <!-- ══ Arriba: opciones ══ -->
+    <header class="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div class="min-w-0">
+        <h1 class="font-display text-2xl sm:text-3xl font-bold text-gray-900">Caja</h1>
+        <p class="font-body text-sm text-gray-500 first-letter:uppercase">{{ fechaHoyLarga }}<template v-if="usuario"> · {{ usuario }}</template></p>
       </div>
 
-      <!-- Panel derecho: carrito de venta -->
-      <div class="bg-white border border-gray-200 rounded-2xl p-6 flex flex-col">
-        <h2 class="font-display text-lg font-semibold text-gray-900 mb-5">Ticket de venta</h2>
-
-        <!-- Banner del pedido online cargado -->
-        <div v-if="pedidoActivo" class="mb-4 bg-teal/5 border border-teal/30 rounded-xl p-3">
-          <div class="flex items-start justify-between gap-2">
-            <div>
-              <p class="font-body text-sm font-semibold text-gray-900">🛎️ Pedido online #{{ pedidoActivo.id }} — {{ pedidoActivo.nombre }}</p>
-              <p class="font-body text-xs text-gray-500 mt-0.5">
-                {{ pedidoActivo.tipo_entrega === 'envio' ? '🛵 Envío a domicilio' : '🏪 Retiro en el local' }}
-                <template v-if="pedidoActivo.telefono">
-                  · <a :href="waLink(pedidoActivo.telefono)" target="_blank" rel="noopener"
-                       class="text-[#128C7E] font-semibold hover:underline" title="Escribir por WhatsApp">💬 {{ pedidoActivo.telefono }}</a>
-                </template>
-              </p>
-              <p v-if="pedidoActivo.tipo_entrega === 'envio' && pedidoActivo.direccion" class="font-body text-xs text-gray-500">
-                📍 {{ pedidoActivo.direccion }}{{ pedidoActivo.localidad ? ', ' + pedidoActivo.localidad : '' }}
-              </p>
-              <p v-if="pedidoActivo.nota" class="font-body text-xs text-gray-500">📝 {{ pedidoActivo.nota }}</p>
-              <p v-if="pedidoActivo.fecha_entrega" class="font-body text-xs text-[#885784] font-semibold">
-                🎂 Encargo para el {{ fechaLarga(pedidoActivo.fecha_entrega) }}
-                <template v-if="!pedidoActivo.sena_venta_id"> · sin seña registrada (se cobra el total)</template>
-              </p>
-            </div>
-            <button @click="cancelarCargaPedido" class="text-gray-400 hover:text-red-400 text-sm" title="Quitar pedido">✕</button>
-          </div>
-        </div>
-
-        <div v-if="carrito.length === 0" class="flex-1 flex items-center justify-center text-gray-400 font-body text-sm">
-          Sin productos en la venta
-        </div>
-
-        <div v-else class="flex-1 space-y-3 overflow-y-auto pr-1 max-h-80 mb-6">
-          <div
-            v-for="(item, i) in carrito"
-            :key="i"
-            class="flex items-center justify-between bg-gray-50 rounded-xl px-4 py-3"
-          >
-            <div class="flex-1">
-              <p class="font-body text-sm text-gray-900 leading-tight">{{ item.nombre }}</p>
-              <p class="font-body text-xs text-gray-400 font-mono">{{ item.codigo }}</p>
-            </div>
-            <div class="flex items-center gap-2 ml-4">
-              <button @click="item.cantidad > 1 ? item.cantidad-- : carrito.splice(i,1)"
-                class="w-7 h-7 rounded-full bg-gray-100 text-gray-500 hover:bg-white/20 flex items-center justify-center text-sm transition-colors">−</button>
-              <span class="font-body text-gray-900 w-6 text-center">{{ item.cantidad }}</span>
-              <button @click="item.cantidad++"
-                class="w-7 h-7 rounded-full bg-gray-100 text-gray-500 hover:bg-white/20 flex items-center justify-center text-sm transition-colors">+</button>
-              <span class="font-body text-teal text-sm font-bold w-20 text-right">
-                ${{ (item.precio * item.cantidad).toLocaleString('es-AR') }}
-              </span>
-              <button @click="carrito.splice(i,1)" class="text-gray-300 hover:text-red-400 transition-colors ml-1">✕</button>
-            </div>
-          </div>
-        </div>
-
-        <div v-if="carrito.length > 0" class="border-t border-gray-200 pt-4">
-          <template v-if="senaAplicada > 0">
-            <div class="flex justify-between items-center font-body text-sm text-gray-500">
-              <span>Total del encargo</span><span>${{ totalCarrito.toLocaleString('es-AR') }}</span>
-            </div>
-            <div class="flex justify-between items-center font-body text-sm text-[#885784] mb-2">
-              <span>Seña ya cobrada</span><span>− ${{ senaAplicada.toLocaleString('es-AR') }}</span>
-            </div>
-          </template>
-          <div class="flex justify-between items-center mb-4">
-            <span class="font-body text-gray-500">{{ senaAplicada > 0 ? 'Saldo a cobrar' : 'Total' }}</span>
-            <span class="font-display text-2xl font-bold text-teal">
-              ${{ (totalCarrito - senaAplicada).toLocaleString('es-AR') }}
-            </span>
-          </div>
-
-          <button
-            @click="abrirModalPago"
-            :disabled="enviandoVenta"
-            class="w-full py-4 bg-oro text-gray-900 font-body font-semibold rounded-xl
-                   hover:bg-keto-orange/80 transition-all duration-300 text-lg
-                   disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {{ enviandoVenta ? 'Procesando...' : '✓ Confirmar venta' }}
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Ventas en espera -->
+        <div class="relative">
+          <button @click="verEspera = !verEspera" :class="[OPCION, enEspera.length ? 'border-oro bg-oro/20 text-gray-900' : '']" :aria-expanded="verEspera">
+            ⏸ En espera<b v-if="enEspera.length" class="ml-1">({{ enEspera.length }})</b>
           </button>
-
-          <p v-if="ventaErr" class="text-red-400 text-sm text-center mt-3 font-body">{{ ventaErr }}</p>
-        </div>
-
-        <!-- Botón imprimir — fuera del bloque carrito para que persista tras la venta -->
-        <div v-if="ultimaVenta" class="border-t border-gray-200 pt-4 mt-2">
-          <p v-if="ventaOk" class="text-teal text-sm text-center mb-2 font-body">{{ ventaOk }}</p>
-          <button
-            @click="imprimirTicket"
-            class="w-full py-3 border border-gray-300 text-gray-700 font-body text-sm font-medium rounded-xl
-                   hover:border-teal hover:text-teal transition-colors"
-          >🖨️ Imprimir ticket #{{ ultimaVenta.id }}</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Modal método de pago -->
-    <div v-if="modalPago" class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
-      <div class="bg-white border border-gray-200 rounded-2xl w-full max-w-sm p-5 space-y-3 overflow-y-scroll" style="max-height:min(560px,90vh);scrollbar-width:thin;scrollbar-color:#2a9d8f #f3f4f6">
-
-        <h2 class="font-display text-lg font-bold text-gray-900">Método de pago</h2>
-
-        <!-- Primer método -->
-        <div>
-          <label class="block font-body text-xs text-gray-500 mb-1.5">{{ pagoDoble ? '1° método' : 'Método' }}</label>
-          <div class="grid grid-cols-3 gap-2">
-            <button
-              v-for="metodo in metodosPago"
-              :key="metodo.value"
-              @click="metodoPagoSeleccionado = metodo.value; if (metodoPago2 === metodo.value) metodoPago2 = ''"
-              class="flex flex-col items-center gap-1 py-2 px-1 rounded-xl border-2 font-body text-xs transition-all duration-200"
-              :class="metodoPagoSeleccionado === metodo.value
-                ? 'bg-teal border-teal text-white'
-                : 'border-gray-200 text-gray-500 hover:border-teal/50'"
-            >
-              <span class="text-lg">{{ metodo.icon }}</span>
-              {{ metodo.label }}
-            </button>
+          <div v-if="verEspera" class="fixed inset-0 z-20" @click="verEspera = false"></div>
+          <div v-if="verEspera" class="absolute right-0 top-full mt-2 z-30 w-80 max-w-[calc(100vw-2rem)] bg-white border border-gray-200 rounded-xl shadow-lg p-2">
+            <p v-if="!enEspera.length" class="p-3 font-body text-sm text-gray-500">
+              No hay ventas en espera. Con <kbd :class="KBD">F8</kbd> guardás la venta actual para atender a otro cliente y después la retomás.
+            </p>
+            <div v-for="e in enEspera" :key="e.id" class="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-50">
+              <div class="flex-1 min-w-0">
+                <p class="font-body text-sm font-semibold text-gray-900">{{ formatHora(e.hora) }} · {{ pesos(e.total) }}</p>
+                <p class="font-body text-xs text-gray-500 truncate">{{ e.items.length }} producto(s): {{ e.items.map(i => i.nombre).join(', ') }}</p>
+              </div>
+              <button @click="retomar(e)" class="px-3 py-1.5 bg-teal text-white rounded-lg font-body text-xs font-semibold hover:bg-teal/85">Retomar</button>
+              <button @click="descartarEspera(e)" class="w-8 h-8 text-gray-400 hover:text-red-500" :aria-label="`Descartar la venta en espera de las ${formatHora(e.hora)}`">✕</button>
+            </div>
           </div>
         </div>
 
-        <!-- Cliente: si cualquiera de los dos medios es cuenta corriente -->
-        <div v-if="usaCuentaCorriente">
-          <label class="block font-body text-xs text-gray-500 mb-1">Cliente *</label>
-          <select
-            v-model="cuentaSeleccionada"
-            class="w-full px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 text-gray-800 font-body text-sm focus:outline-none focus:border-teal"
-          >
-            <option value="">Seleccionar cliente...</option>
-            <option v-for="c in clientesCta" :key="c.id" :value="c.id">{{ c.nombre }}</option>
-          </select>
-        </div>
-
-        <!-- Toggle pago dividido -->
-        <button
-          v-if="metodoPagoSeleccionado"
-          @click="pagoDoble = !pagoDoble; metodoPago2 = ''; montoPago2 = ''"
-          class="w-full py-2 rounded-xl border-2 font-body text-sm transition-all duration-200"
-          :class="pagoDoble ? 'border-teal bg-teal/10 text-teal font-semibold' : 'border-dashed border-gray-300 text-gray-400 hover:border-gray-400'"
-        >
-          {{ pagoDoble ? '✓ Pago dividido activado' : '＋ Dividir en dos formas de pago' }}
+        <button @click="alternarHistorial" :class="[OPCION, verHistorial ? 'border-teal text-teal' : '']">
+          📋 Ventas de hoy <b class="tabular-nums">{{ resumenHoy.cantidad }}</b> · <span class="tabular-nums">{{ pesos(resumenHoy.total) }}</span>
         </button>
 
-        <!-- Segundo método -->
-        <div v-if="pagoDoble" class="space-y-2 bg-teal/5 border border-teal/20 rounded-xl p-3">
-          <label class="block font-body text-xs text-gray-500">2° método</label>
-          <div class="grid grid-cols-3 gap-2">
-            <button
-              v-for="metodo in metodosPago.filter(m => m.value !== metodoPagoSeleccionado)"
-              :key="metodo.value"
-              @click="metodoPago2 = metodo.value"
-              class="flex flex-col items-center gap-1 py-2 px-1 rounded-xl border-2 font-body text-xs transition-all duration-200"
-              :class="metodoPago2 === metodo.value
-                ? 'bg-teal border-teal text-white'
-                : 'border-gray-200 text-gray-500 hover:border-teal/50'"
-            >
-              <span class="text-lg">{{ metodo.icon }}</span>
-              {{ metodo.label }}
-            </button>
-          </div>
-          <div v-if="metodoPago2">
-            <label class="block font-body text-xs text-gray-500 mb-1">Monto con {{ metodosPago.find(m=>m.value===metodoPago2)?.label }}</label>
-            <div class="flex gap-2">
-              <input
-                v-model.number="montoPago2"
-                type="number" min="1" :max="totalFinal - 1" placeholder="0"
-                class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border border-teal/30 text-gray-800 font-body text-sm focus:outline-none focus:border-teal"
-              />
-              <button type="button" @click="montoPago2 = Math.round(totalFinal / 2)"
-                class="px-3 py-2 rounded-xl border border-teal/40 text-teal font-body text-xs font-semibold hover:bg-teal/10">Mitad</button>
-            </div>
-            <p v-if="montoPago2 > 0" class="font-body text-xs text-gray-400 mt-1">
-              {{ metodosPago.find(m=>m.value===metodoPagoSeleccionado)?.label }}: ${{ (totalFinal - montoPago2).toLocaleString('es-AR') }} ·
-              {{ metodosPago.find(m=>m.value===metodoPago2)?.label }}: ${{ Number(montoPago2).toLocaleString('es-AR') }}
-            </p>
-          </div>
-        </div>
+        <button v-if="ultimaVenta && !ventaOk" @click="imprimirTicket" :class="OPCION" title="Volver a imprimir el ticket de la última venta">
+          🖨️ Ticket #{{ ultimaVenta.id }}
+        </button>
 
-        <!-- Fecha, Descuento y Envío -->
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block font-body text-xs text-gray-500 mb-1">Fecha</label>
-            <input
-              v-model="fechaVenta"
-              type="date"
-              class="w-full px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 text-gray-800 font-body text-sm focus:outline-none focus:border-teal"
-            />
-          </div>
-          <div>
-            <label class="block font-body text-xs text-gray-500 mb-1">Descuento (%)</label>
-            <input
-              v-model.number="descuentoPct"
-              type="number" min="0" max="100" placeholder="0"
-              class="w-full px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 text-gray-800 font-body text-sm focus:outline-none focus:border-teal"
-            />
-          </div>
-        </div>
+        <button @click="sonido = !sonido" :class="OPCION" :title="sonido ? 'Sonido al escanear: prendido' : 'Sonido al escanear: apagado'" :aria-label="sonido ? 'Apagar el sonido' : 'Prender el sonido'">
+          {{ sonido ? '🔊' : '🔇' }}
+        </button>
 
-        <!-- Costo de envío -->
-        <div class="bg-blue-50 border border-blue-200 rounded-xl p-3">
-          <label class="block font-body text-xs text-blue-600 font-semibold mb-1">🚚 Costo de envío (a cargo del cliente)</label>
-          <input
-            v-model.number="costoEnvio"
-            type="number" min="0" placeholder="0"
-            class="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-gray-800 font-body text-sm focus:outline-none focus:border-teal"
-          />
-          <p class="font-body text-xs text-blue-400 mt-1">Se suma al total del ticket. No afecta el stock.</p>
-        </div>
+        <button v-if="!impresoraConectada" @click="conectar" :class="OPCION">🖨️ Conectar impresora</button>
+        <template v-else>
+          <span :class="[OPCION, 'border-teal/40 text-teal cursor-default']">🖨️ Impresora lista</span>
+          <label class="flex items-center gap-1.5 font-body text-xs text-gray-600 cursor-pointer select-none">
+            <input v-model="autoImprimir" type="checkbox" class="accent-[#2F3172]" /> Imprimir al cobrar
+          </label>
+        </template>
+      </div>
+      <p v-if="impresoraError" class="w-full text-red-500 text-xs font-body">{{ impresoraError }}</p>
+    </header>
 
-        <!-- Desglose y Total -->
-        <div class="bg-gray-50 rounded-xl px-4 py-3 space-y-1.5">
-          <div v-if="descuentoPct > 0" class="flex justify-between font-body text-xs text-red-400">
-            <span>Descuento ({{ descuentoPct }}%)</span>
-            <span>- ${{ montoDescuento.toLocaleString('es-AR') }}</span>
-          </div>
-          <div v-if="costoEnvio > 0" class="flex justify-between font-body text-xs text-blue-500">
-            <span>🚚 Envío</span>
-            <span>+ ${{ (parseFloat(costoEnvio) || 0).toLocaleString('es-AR') }}</span>
-          </div>
-          <div v-if="senaAplicada > 0" class="flex justify-between font-body text-xs text-[#885784]">
-            <span>🎂 Seña ya cobrada</span>
-            <span>- ${{ senaAplicada.toLocaleString('es-AR') }}</span>
-          </div>
-          <div class="flex justify-between items-center pt-1 border-t border-gray-200">
-            <span class="font-body text-sm text-gray-500">Total a cobrar</span>
-            <span class="font-display text-xl font-bold text-teal">${{ totalFinal.toLocaleString('es-AR') }}</span>
-          </div>
-        </div>
-
-        <!-- Vuelto (solo efectivo, pago simple) -->
-        <div v-if="metodoPagoSeleccionado === 'efectivo' && !pagoDoble" class="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-3">
-          <div>
-            <label class="block font-body text-xs text-gray-500 mb-1">💵 Dinero recibido ($)</label>
-            <input
-              v-model.number="dineroRecibido"
-              type="number"
-              min="0"
-              placeholder="0"
-              class="w-full px-3 py-2 rounded-xl bg-white border border-amber-300 text-gray-800 font-body text-sm focus:outline-none focus:border-teal"
-            />
-          </div>
-          <div v-if="dineroRecibido !== null && dineroRecibido !== ''" class="flex justify-between items-center">
-            <span class="font-body text-sm text-gray-600">Vuelto</span>
-            <span
-              class="font-display text-xl font-bold"
-              :class="vuelto >= 0 ? 'text-teal' : 'text-red-500'"
-            >
-              ${{ (vuelto || 0).toLocaleString('es-AR') }}
-            </span>
-          </div>
-          <p v-if="vuelto !== null && vuelto < 0" class="font-body text-xs text-red-500">El monto recibido es menor al total</p>
-        </div>
-
-        <!-- Botones -->
-        <div class="flex gap-3">
-          <button
-            @click="modalPago = false"
-            class="flex-1 py-2.5 rounded-xl border border-gray-200 text-gray-500 font-body text-sm hover:border-gray-400 transition-colors"
-          >Cancelar</button>
-          <button
-            @click="confirmarVenta"
-            :disabled="!metodoPagoSeleccionado || enviandoVenta
-              || (usaCuentaCorriente && !cuentaSeleccionada)
-              || (pagoDoble && (!metodoPago2 || !montoPago2 || montoPago2 <= 0 || montoPago2 >= totalFinal))"
-            class="flex-1 py-2.5 bg-keto-orange text-gray-800 font-body font-semibold rounded-xl hover:bg-keto-orange/80 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-          >{{ enviandoVenta ? 'Procesando...' : 'Confirmar' }}</button>
-        </div>
-
+    <!-- Venta recién cobrada: el vuelto bien a la vista -->
+    <div v-if="ventaOk" class="mb-4 rounded-2xl border-2 border-teal bg-teal/5 p-4 flex flex-wrap items-center gap-x-6 gap-y-2" role="status">
+      <p class="font-display text-lg font-bold text-teal">✓ Venta #{{ ventaOk.id }} cobrada</p>
+      <p class="font-body text-gray-700">Total <b class="tabular-nums">{{ pesos(ventaOk.total) }}</b> · {{ metodoLabel(ventaOk.metodo) }}</p>
+      <p v-if="ventaOk.vuelto > 0" class="font-body text-gray-900">Vuelto <b class="font-display text-2xl tabular-nums">{{ pesos(ventaOk.vuelto) }}</b></p>
+      <div class="flex gap-2 sm:ml-auto">
+        <button @click="imprimirTicket" class="px-4 py-2 bg-white border border-teal/40 text-teal rounded-xl font-body text-sm font-semibold hover:bg-teal/5">🖨️ Imprimir ticket</button>
+        <button @click="ventaOk = null" class="w-9 h-9 text-gray-400 hover:text-gray-700" aria-label="Cerrar aviso">✕</button>
       </div>
     </div>
 
-    <!-- Modal registrar seña de un encargo -->
-    <div v-if="senaForm" class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
-      <div class="bg-white border border-gray-200 rounded-2xl w-full max-w-sm p-5 space-y-4">
-        <div>
-          <h2 class="font-display text-lg font-bold text-gray-900">💵 Registrar seña</h2>
-          <p class="font-body text-xs text-gray-500 mt-1">
-            Encargo #{{ senaForm.pedido.id }} — {{ senaForm.pedido.nombre }} · entrega el {{ fechaLarga(senaForm.pedido.fecha_entrega) }}
-          </p>
-          <p class="font-body text-xs text-gray-500">Total del encargo ${{ parseFloat(senaForm.pedido.total).toLocaleString('es-AR') }}</p>
-        </div>
-        <div>
-          <label class="block font-body text-xs text-gray-500 mb-1.5">¿Cómo pagó la seña?</label>
-          <div class="grid grid-cols-2 gap-2">
-            <button
-              v-for="metodo in metodosPago.filter(m => ['transferencia', 'efectivo'].includes(m.value))"
-              :key="metodo.value"
-              @click="senaForm.metodo = metodo.value"
-              class="flex flex-col items-center gap-1 py-2 px-1 rounded-xl border-2 font-body text-xs transition-all duration-200"
-              :class="senaForm.metodo === metodo.value ? 'bg-teal border-teal text-white' : 'border-gray-200 text-gray-500 hover:border-teal/50'"
-            ><span class="text-lg">{{ metodo.icon }}</span>{{ metodo.label }}</button>
-          </div>
-        </div>
-        <div>
-          <label class="block font-body text-xs text-gray-500 mb-1">Monto recibido ($)</label>
+    <!-- ══ Carga de productos: lector o búsqueda ══ -->
+    <section class="bg-white border border-gray-200 rounded-2xl p-3 sm:p-4 mb-4">
+      <div class="flex gap-2 sm:gap-3">
+        <div class="w-16 sm:w-20 shrink-0">
+          <label for="caja-cant" class="block font-body text-[11px] font-semibold text-gray-500 uppercase tracking-wide mb-1">Cant.</label>
           <input
-            v-model.number="senaForm.monto"
-            type="number" min="1" :max="parseFloat(senaForm.pedido.total)"
-            class="w-full px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 text-gray-800 font-body text-sm focus:outline-none focus:border-teal"
+            id="caja-cant" ref="cantidadRef" v-model.number="cantidadEntrada"
+            type="number" min="1" inputmode="numeric"
+            @focus="$event.target.select()" @keydown.enter.prevent="enfocarBusqueda"
+            class="w-full h-12 sm:h-14 px-1 text-center text-lg font-semibold tabular-nums rounded-xl bg-gray-50 border border-gray-200 text-gray-900 focus:outline-none focus:border-teal"
           />
-          <p class="font-body text-xs text-gray-400 mt-1">
-            Saldo que se cobra al entregar: ${{ Math.max(parseFloat(senaForm.pedido.total) - (Number(senaForm.monto) || 0), 0).toLocaleString('es-AR') }}
-          </p>
-          <p v-if="Number(senaForm.monto) < Math.ceil(parseFloat(senaForm.pedido.total) / 2)" class="font-body text-xs text-amber-600 mt-1">
-            Es menos del 50% del total. Se puede registrar igual.
-          </p>
         </div>
-        <p class="font-body text-xs text-gray-400">
-          La seña queda como una venta de hoy. El día de la entrega, al cargar el pedido, se descuenta y se cobra solo el saldo.
+        <div class="flex-1 min-w-0 relative">
+          <label for="caja-buscar" class="block font-body text-[11px] font-semibold text-gray-500 uppercase tracking-wide mb-1">
+            <span class="sm:hidden">Producto</span><span class="hidden sm:inline">Código de barras o nombre del producto</span>
+          </label>
+          <input
+            id="caja-buscar" ref="busquedaRef" v-model="busqueda"
+            type="text" autocomplete="off" spellcheck="false"
+            :placeholder="pantallaChica ? 'Escaneá o buscá' : 'Escaneá el código o escribí el nombre'"
+            role="combobox" aria-controls="caja-sugerencias" :aria-expanded="mostrarSugerencias"
+            :aria-activedescendant="mostrarSugerencias ? `sug-${resaltado}` : undefined"
+            @input="alEscribir" @keydown="teclaBusqueda"
+            @focus="buscadorConFoco = true" @blur="buscadorConFoco = false"
+            class="w-full h-12 sm:h-14 px-4 font-body text-base sm:text-lg rounded-xl bg-white border-2 border-teal/30 text-gray-900
+                   placeholder:text-gray-400 focus:outline-none focus:border-teal"
+          />
+          <ul v-if="mostrarSugerencias" id="caja-sugerencias" role="listbox"
+              class="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden">
+            <li
+              v-for="(p, i) in sugerencias" :id="`sug-${i}`" :key="p.id"
+              role="option" :aria-selected="i === resaltado"
+              @mousedown.prevent="elegirSugerencia(p)" @mouseenter="resaltado = i"
+              class="flex items-center gap-3 px-4 py-2.5 cursor-pointer font-body"
+              :class="i === resaltado ? 'bg-teal text-white' : 'text-gray-900'"
+            >
+              <span class="flex-1 min-w-0">
+                <span class="block text-sm font-medium truncate">{{ p.nombre }}</span>
+                <span class="block text-xs font-mono" :class="i === resaltado ? 'text-white/80' : 'text-gray-500'">
+                  {{ p.codigo_barras || p.codigo }} · stock {{ p.stock }}
+                </span>
+              </span>
+              <span class="text-sm font-semibold tabular-nums whitespace-nowrap">{{ pesos(p.precio) }}</span>
+            </li>
+          </ul>
+        </div>
+        <button
+          @click="confirmarEntrada" aria-label="Agregar"
+          class="self-end h-12 sm:h-14 w-12 sm:w-auto sm:px-6 bg-teal text-white rounded-xl font-body text-xl sm:text-base font-semibold hover:bg-teal/85 transition-colors"
+        ><span class="sm:hidden" aria-hidden="true">＋</span><span class="hidden sm:inline">Agregar</span></button>
+      </div>
+
+      <p v-if="aviso" class="mt-2 font-body text-sm" :class="aviso.tipo === 'error' ? 'text-red-600' : 'text-gray-600'" role="alert">{{ aviso.texto }}</p>
+
+      <!-- No está cargado pero figura en el catálogo de códigos de barras -->
+      <div v-if="altaCatalogo" class="mt-3 bg-oro/15 border border-oro rounded-xl p-4">
+        <p class="font-body text-xs text-gray-600 mb-1">No está cargado. En el catálogo figura como:</p>
+        <p class="font-body text-sm font-semibold text-gray-900">{{ altaCatalogo.descripcion }}</p>
+        <p class="font-body text-xs text-gray-600 mb-3">
+          {{ altaCatalogo.ean }} · {{ altaCatalogo.categoria || 'Sin categoría' }}
+          <span v-if="altaCatalogo.precio_ref_sgo"> · en Santiago se vende a {{ pesos(altaCatalogo.precio_ref_sgo) }}</span>
         </p>
-        <p v-if="senaForm.error" class="text-red-500 text-sm font-body">{{ senaForm.error }}</p>
-        <div class="flex gap-3">
-          <button @click="senaForm = null" class="flex-1 py-2.5 rounded-xl border border-gray-200 text-gray-500 font-body text-sm hover:border-gray-400 transition-colors">Cancelar</button>
-          <button
-            @click="registrarSena"
-            :disabled="senaForm.guardando || !senaForm.metodo || !(senaForm.monto > 0) || senaForm.monto > parseFloat(senaForm.pedido.total)"
-            class="flex-1 py-2.5 bg-keto-orange text-gray-800 font-body font-semibold rounded-xl hover:bg-keto-orange/80 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-          >{{ senaForm.guardando ? 'Guardando...' : 'Registrar' }}</button>
+        <template v-if="esAdmin">
+          <div class="grid grid-cols-2 gap-3 max-w-md">
+            <div>
+              <label for="alta-precio" class="block font-body text-xs text-gray-600 mb-1">Precio de venta</label>
+              <input id="alta-precio" ref="altaPrecioRef" v-model.number="altaCatalogo.precio" type="number" min="0" step="10"
+                @keydown.enter.prevent="darDeAltaYAgregar"
+                class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-gray-900 font-body text-sm focus:outline-none focus:border-teal" />
+            </div>
+            <div>
+              <label for="alta-stock" class="block font-body text-xs text-gray-600 mb-1">¿Cuántas hay?</label>
+              <input id="alta-stock" v-model.number="altaCatalogo.stock" type="number" min="1"
+                @keydown.enter.prevent="darDeAltaYAgregar"
+                class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-gray-900 font-body text-sm focus:outline-none focus:border-teal" />
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2 mt-3">
+            <button @click="darDeAltaYAgregar" :disabled="altaCatalogo.guardando"
+              class="px-4 py-2 bg-teal text-white rounded-xl font-body text-sm font-semibold hover:bg-teal/85 disabled:opacity-50">
+              {{ altaCatalogo.guardando ? 'Guardando…' : 'Dar de alta y agregar a la venta' }}</button>
+            <button @click="cerrarAlta" class="px-4 py-2 rounded-xl border border-gray-200 text-gray-600 font-body text-sm hover:border-gray-400">Cancelar</button>
+          </div>
+          <p v-if="altaCatalogo.error" class="text-red-600 text-xs mt-2 font-body">{{ altaCatalogo.error }}</p>
+        </template>
+        <div v-else class="flex flex-wrap items-center gap-3">
+          <p class="font-body text-sm text-gray-800">Pedile al encargado que lo dé de alta para poder venderlo.</p>
+          <button @click="cerrarAlta" class="px-3 py-1.5 rounded-lg border border-gray-300 text-gray-600 font-body text-xs">Entendido</button>
         </div>
       </div>
-    </div>
 
-    <!-- Historial de ventas -->
-    <div class="mt-8 bg-white border border-gray-200 rounded-2xl p-6">
-      <div class="flex items-center justify-between flex-wrap gap-3 mb-5">
-        <h2 class="font-display text-lg font-semibold text-gray-900">
-          Ventas — {{ filtroFechaLabel }}
-          <span class="text-sm font-body text-gray-400 ml-2">({{ historialVentas.length }})</span>
-        </h2>
-        <div class="flex items-center gap-2">
-          <input
-            v-model="filtroFecha"
-            type="date"
-            class="px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 text-gray-800 font-body text-sm focus:outline-none focus:border-teal transition-colors"
-            @change="cargarHistorial"
-          />
-          <button
-            v-if="filtroFecha !== hoyISO"
-            @click="filtroFecha = hoyISO; cargarHistorial()"
-            class="px-3 py-2 rounded-xl bg-teal/10 text-teal font-body text-sm hover:bg-teal/20 transition-colors"
-          >Hoy</button>
-          <button
-            v-if="historialVentas.length"
-            @click="descargarPDFVentas"
-            class="px-4 py-2 bg-teal text-white rounded-xl font-body text-sm font-medium hover:bg-teal/80 transition-colors"
-          >📄 PDF</button>
-          <button
-            v-if="historialVentas.length"
-            @click="descargarExcelVentas"
-            class="px-4 py-2 bg-green-600 text-white rounded-xl font-body text-sm font-medium hover:bg-green-700 transition-colors"
-          >📊 Excel</button>
+      <!-- Más vendidos: para lo que no tiene código (hielo, carbón, pan…) -->
+      <div v-if="rapidos.length" class="mt-3 flex items-center gap-2 overflow-x-auto pb-1">
+        <span class="font-body text-xs text-gray-500 shrink-0">Más vendidos:</span>
+        <button
+          v-for="p in rapidos" :key="p.id"
+          @click="agregarAlCarrito(p, cantidadActual()); enfocarBusqueda()"
+          class="shrink-0 px-3 py-1.5 rounded-full border border-gray-200 bg-gray-50 font-body text-xs text-gray-800 hover:border-teal hover:text-teal whitespace-nowrap"
+        >{{ p.nombre }} · {{ pesos(p.precio) }}</button>
+      </div>
+
+      <p class="hidden md:flex flex-wrap gap-x-5 gap-y-1 mt-3 font-body text-xs text-gray-500">
+        <span><kbd :class="KBD">F2</kbd> Buscar</span>
+        <span><kbd :class="KBD">F4</kbd> Cantidad</span>
+        <span><kbd :class="KBD">3*</kbd> antes del código = 3 unidades</span>
+        <span><kbd :class="KBD">↑</kbd><kbd :class="KBD">↓</kbd> Elegir</span>
+        <span><kbd :class="KBD">F6</kbd> Descuento</span>
+        <span><kbd :class="KBD">F8</kbd> En espera</span>
+        <span><kbd :class="KBD">F9</kbd> Cobrar</span>
+        <span><kbd :class="KBD">Esc</kbd> Cancelar</span>
+      </p>
+    </section>
+
+    <!-- ══ Abajo: la venta, como una factura ══ -->
+    <section class="bg-white border border-gray-200 rounded-2xl overflow-hidden" aria-labelledby="titulo-venta">
+      <div class="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-b border-gray-200 bg-gray-50">
+        <h2 id="titulo-venta" class="font-display font-semibold text-gray-900">Venta en curso</h2>
+        <div class="flex flex-wrap items-center gap-2">
+          <button @click="ponerEnEspera" :disabled="!carrito.length"
+            class="px-3 py-1.5 rounded-lg border border-gray-200 bg-white font-body text-xs sm:text-sm text-gray-700 hover:border-oro disabled:opacity-40 disabled:cursor-not-allowed">
+            ⏸ Dejar en espera</button>
+          <template v-if="!confirmarVaciar">
+            <button @click="confirmarVaciar = true" :disabled="!carrito.length"
+              class="px-3 py-1.5 rounded-lg border border-gray-200 bg-white font-body text-xs sm:text-sm text-gray-700 hover:border-red-300 hover:text-red-600 disabled:opacity-40 disabled:cursor-not-allowed">
+              🗑 Vaciar</button>
+          </template>
+          <template v-else>
+            <span class="font-body text-xs sm:text-sm text-gray-700">¿Vaciar la venta?</span>
+            <button @click="vaciar" class="px-3 py-1.5 rounded-lg bg-red-600 text-white font-body text-xs sm:text-sm font-semibold">Sí, vaciar</button>
+            <button @click="confirmarVaciar = false" class="px-3 py-1.5 rounded-lg border border-gray-300 bg-white font-body text-xs sm:text-sm text-gray-700">No</button>
+          </template>
         </div>
       </div>
-      <!-- Resumen rápido del día filtrado -->
-      <div v-if="historialVentas.length" class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
-        <div v-for="resumen in resumenMetodos" :key="resumen.metodo" class="bg-gray-50 rounded-xl px-4 py-3">
-          <p class="font-body text-xs text-gray-400 mb-1">{{ resumen.label }}</p>
-          <p class="font-display font-bold text-teal text-base">${{ resumen.total.toLocaleString('es-AR') }}</p>
-        </div>
-        <div class="bg-teal/10 rounded-xl px-4 py-3">
-          <p class="font-body text-xs text-gray-500 mb-1">Total del día</p>
-          <p class="font-display font-bold text-teal text-base">${{ totalDia.toLocaleString('es-AR') }}</p>
-        </div>
-      </div>
-      <div v-if="historialVentas.length === 0" class="text-gray-400 font-body text-sm">Sin ventas para esta fecha</div>
-      <div v-else class="overflow-x-auto">
+
+      <div ref="tablaRef" class="overflow-y-auto max-h-[55vh] min-h-[13rem]">
         <table class="w-full font-body text-sm">
-          <thead>
-            <tr class="text-gray-400 border-b border-gray-200">
-              <th class="text-left pb-3 pr-4">#</th>
-              <th class="text-left pb-3 pr-4">Hora</th>
-              <th class="text-left pb-3 pr-4">Tipo</th>
-              <th class="text-left pb-3 pr-4">Items</th>
-              <th class="text-left pb-3 pr-4">Pago</th>
-              <th class="text-right pb-3">Total</th>
-              <th class="pb-3"></th>
+          <thead class="sticky top-0 z-10 bg-white shadow-[0_1px_0_#e5e7eb]">
+            <tr class="text-left text-[11px] uppercase tracking-wide text-gray-500">
+              <th scope="col" class="py-2.5 pl-5 pr-2 w-12 font-semibold hidden sm:table-cell">#</th>
+              <th scope="col" class="py-2.5 px-2 w-40 font-semibold hidden md:table-cell">Código</th>
+              <th scope="col" class="py-2.5 pl-3 sm:pl-2 pr-2 font-semibold">Descripción</th>
+              <th scope="col" class="py-2.5 px-1 sm:px-2 sm:w-40 font-semibold text-center">Cant.</th>
+              <th scope="col" class="py-2.5 px-2 w-32 font-semibold text-right hidden sm:table-cell">P. unitario</th>
+              <th scope="col" class="py-2.5 px-2 sm:w-32 font-semibold text-right">Total</th>
+              <th scope="col" class="py-2.5 pr-2 sm:pr-3 w-8 sm:w-10"><span class="sr-only">Quitar</span></th>
             </tr>
           </thead>
           <tbody>
-            <tr
-              v-for="v in historialVentas"
-              :key="v.id"
-              class="border-b border-gray-100 text-gray-600 hover:text-gray-900 transition-colors"
-            >
-              <td class="py-3 pr-4 text-gray-400">#{{ v.id }}</td>
-              <td class="py-3 pr-4">{{ formatHora(v.fecha) }}</td>
-              <td class="py-3 pr-4">
-                <span class="px-2 py-0.5 rounded-full text-xs"
-                  :class="v.tipo === 'online' ? 'bg-purple-500/20 text-purple-300' : 'bg-teal/20 text-teal'">
-                  {{ v.tipo }}
-                </span>
+            <tr v-if="!carrito.length">
+              <td colspan="7" class="py-14 text-center text-gray-400">
+                <p class="text-4xl mb-2" aria-hidden="true">🛒</p>
+                <p>Escaneá un producto o buscalo por el nombre para empezar.</p>
               </td>
-              <td class="py-3 pr-4">
-                <span v-if="!v.items?.length && v.nota?.startsWith('Seña')" class="text-[#885784]">🎂 Seña</span>
-                <template v-else>{{ v.items?.length || 0 }} item(s)</template>
-              </td>
-              <td class="py-3 pr-4">
-                <span v-if="v.metodo_pago" class="px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-600">
-                  {{ metodosPago.find(m => m.value === v.metodo_pago)?.label || v.metodo_pago }}
+            </tr>
+            <template v-for="(item, i) in carrito" :key="item.producto_id">
+              <tr :data-pid="item.producto_id" class="border-t border-gray-100"
+                  :class="item.producto_id === ultimoAgregado ? 'bg-oro/15' : (i % 2 ? 'bg-gray-50/60' : '')">
+                <td class="py-2 pl-5 pr-2 text-gray-400 tabular-nums hidden sm:table-cell">{{ i + 1 }}</td>
+                <td class="py-2 px-2 font-mono text-xs text-gray-500 whitespace-nowrap hidden md:table-cell">{{ item.codigo }}</td>
+                <td class="py-2 pl-3 sm:pl-2 pr-2">
+                  <p class="text-gray-900 leading-tight">{{ item.nombre }}</p>
+                  <p class="md:hidden text-[11px] text-gray-500 font-mono break-all">{{ item.codigo }}</p>
+                  <p class="sm:hidden text-[11px] text-gray-600 tabular-nums">{{ pesos(item.precio) }} c/u</p>
+                </td>
+                <td class="py-2 px-1 sm:px-2">
+                  <div class="flex items-center justify-center gap-1">
+                    <button @click="cambiarCantidad(item, -1)" :disabled="item.cantidad <= 1"
+                      class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-gray-200 text-gray-600 hover:border-teal hover:text-teal disabled:opacity-30"
+                      :aria-label="`Una menos de ${item.nombre}`">−</button>
+                    <input v-model.number="item.cantidad" type="number" min="1" inputmode="numeric"
+                      @change="normalizarCantidad(item)" @focus="$event.target.select()" @keydown.enter.prevent="enfocarBusqueda"
+                      class="w-10 sm:w-12 h-7 sm:h-8 text-center rounded-lg border border-gray-200 bg-white tabular-nums focus:outline-none focus:border-teal"
+                      :aria-label="`Cantidad de ${item.nombre}`" />
+                    <button @click="cambiarCantidad(item, 1)"
+                      class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-gray-200 text-gray-600 hover:border-teal hover:text-teal"
+                      :aria-label="`Una más de ${item.nombre}`">+</button>
+                  </div>
+                </td>
+                <td class="py-2 px-2 text-right whitespace-nowrap hidden sm:table-cell">
+                  <input v-if="esAdmin" v-model.number="item.precio" type="number" min="0" step="10"
+                    @keydown.enter.prevent="enfocarBusqueda"
+                    class="w-24 h-8 px-2 text-right rounded-lg border border-gray-200 bg-white tabular-nums focus:outline-none focus:border-teal"
+                    :aria-label="`Precio unitario de ${item.nombre}`" />
+                  <span v-else class="tabular-nums text-gray-800">{{ pesos(item.precio) }}</span>
+                  <p v-if="Number(item.precio) !== item.precio_lista && item.precio_lista > 0" class="text-[11px] text-gray-400 line-through tabular-nums">{{ pesos(item.precio_lista) }}</p>
+                </td>
+                <td class="py-2 px-2 text-right font-semibold text-gray-900 tabular-nums whitespace-nowrap">{{ pesos(lineaTotal(item)) }}</td>
+                <td class="py-2 pr-2 sm:pr-3 text-right">
+                  <button @click="quitar(i)" class="w-8 h-8 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50" :aria-label="`Quitar ${item.nombre}`">✕</button>
+                </td>
+              </tr>
+
+              <!-- Sin precio o sin stock: se resuelve acá mismo (el admin) o se avisa (el cajero) -->
+              <tr v-if="problemaDe(item)" class="bg-red-50">
+                <td colspan="7" class="px-3 sm:px-5 py-2.5">
+                  <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+                    <template v-if="problemaDe(item) === 'precio'">
+                      <span class="text-red-700 font-medium">⚠️ {{ item.nombre }} no tiene precio.</span>
+                      <template v-if="esAdmin">
+                        <label :for="`fix-precio-${item.producto_id}`" class="text-gray-700">Precio de venta</label>
+                        <input :id="`fix-precio-${item.producto_id}`" v-model.number="arreglo(item).precio" type="number" min="1" step="10"
+                          @keydown.enter.prevent="guardarPrecio(item)"
+                          class="w-28 h-8 px-2 text-right rounded-lg border border-red-200 bg-white tabular-nums focus:outline-none focus:border-teal" />
+                        <button @click="guardarPrecio(item)" :disabled="arreglo(item).guardando"
+                          class="px-3 h-8 rounded-lg bg-teal text-white text-xs font-semibold disabled:opacity-50">Guardar precio</button>
+                      </template>
+                      <span v-else class="text-gray-700">Pedile al encargado que le ponga precio.</span>
+                    </template>
+                    <template v-else>
+                      <span class="text-red-700 font-medium">⚠️ Hay {{ stockDe(item) }} en stock y estás vendiendo {{ item.cantidad }}.</span>
+                      <template v-if="esAdmin">
+                        <label :for="`fix-stock-${item.producto_id}`" class="text-gray-700">¿Cuántas hay en el local?</label>
+                        <input :id="`fix-stock-${item.producto_id}`" v-model.number="arreglo(item).stock" type="number" min="0"
+                          @keydown.enter.prevent="guardarStock(item)"
+                          class="w-20 h-8 px-2 text-right rounded-lg border border-red-200 bg-white tabular-nums focus:outline-none focus:border-teal" />
+                        <button @click="guardarStock(item)" :disabled="arreglo(item).guardando"
+                          class="px-3 h-8 rounded-lg bg-teal text-white text-xs font-semibold disabled:opacity-50">Cargar stock</button>
+                      </template>
+                      <span v-else class="text-gray-700">Pedile al encargado que cargue el stock.</span>
+                    </template>
+                    <span v-if="arreglo(item).error" class="text-red-700 text-xs w-full">{{ arreglo(item).error }}</span>
+                  </div>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Subtotal, descuento y total -->
+      <div class="border-t-2 border-gray-200 grid gap-4 p-4 sm:p-5 lg:grid-cols-[1fr_minmax(20rem,26rem)] lg:items-end">
+        <div class="font-body text-sm text-gray-600 space-y-1 order-2 lg:order-1">
+          <p v-if="carrito.length">{{ carrito.length }} {{ carrito.length === 1 ? 'producto' : 'productos' }} · {{ unidades }} {{ unidades === 1 ? 'unidad' : 'unidades' }}</p>
+          <p v-if="hayProblemas" class="text-red-700 font-medium">Hay productos sin precio o sin stock suficiente: resolvelos arriba para poder cobrar.</p>
+        </div>
+        <div class="order-1 lg:order-2">
+          <dl class="font-body space-y-1.5">
+            <div class="flex justify-between gap-4 text-gray-700">
+              <dt>Subtotal</dt><dd class="tabular-nums">{{ pesos(subtotal) }}</dd>
+            </div>
+            <div class="flex justify-between items-center gap-4 text-gray-700">
+              <dt class="flex items-center gap-2">
+                <label for="caja-desc">Descuento</label>
+                <span class="relative">
+                  <input id="caja-desc" ref="descuentoRef" v-model.number="descuentoPct" type="number" min="0" max="100"
+                    @change="normalizarDescuento" @focus="$event.target.select()" @keydown.enter.prevent="enfocarBusqueda"
+                    class="w-16 h-8 pl-2 pr-6 text-right rounded-lg border border-gray-200 bg-white tabular-nums focus:outline-none focus:border-teal" />
+                  <span class="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none">%</span>
                 </span>
-                <span v-if="v.metodo_pago2" class="ml-1 px-2 py-0.5 rounded-full text-xs bg-teal/10 text-teal">
-                  + {{ metodosPago.find(m => m.value === v.metodo_pago2)?.label || v.metodo_pago2 }}
-                </span>
-                <span v-if="!v.metodo_pago" class="text-gray-300">—</span>
+              </dt>
+              <dd class="tabular-nums" :class="montoDescuento > 0 ? 'text-red-700' : 'text-gray-400'">− {{ pesos(montoDescuento) }}</dd>
+            </div>
+            <div class="flex justify-between items-baseline gap-4 pt-2 border-t border-gray-200">
+              <dt class="font-display text-lg font-bold text-gray-900">TOTAL</dt>
+              <dd class="font-display text-3xl sm:text-4xl font-bold text-teal tabular-nums">{{ pesos(totalFinal) }}</dd>
+            </div>
+          </dl>
+          <button
+            @click="abrirCobro" :disabled="!puedeCobrar"
+            class="mt-4 w-full py-4 bg-oro text-gray-900 font-body font-bold text-lg rounded-xl hover:brightness-95 transition
+                   disabled:opacity-40 disabled:cursor-not-allowed"
+          >💵 Cobrar <kbd :class="[KBD, 'ml-1 hidden sm:inline-block bg-white/60 border-gray-900/20']">F9</kbd></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══ Ventas del día ══ -->
+    <section v-if="verHistorial" ref="historialRef" class="mt-6 bg-white border border-gray-200 rounded-2xl p-4 sm:p-6">
+      <div class="flex items-center justify-between flex-wrap gap-3 mb-5">
+        <h2 class="font-display text-lg font-semibold text-gray-900">
+          Ventas — {{ filtroFechaLabel }}
+          <span class="text-sm font-body text-gray-500 ml-2">({{ historialVentas.length }})</span>
+        </h2>
+        <div class="flex flex-wrap items-center gap-2">
+          <input v-model="filtroFecha" type="date" @change="cargarHistorial" aria-label="Fecha"
+            class="px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 text-gray-800 font-body text-sm focus:outline-none focus:border-teal" />
+          <button v-if="filtroFecha !== hoy()" @click="filtroFecha = hoy(); cargarHistorial()"
+            class="px-3 py-2 rounded-xl bg-teal/10 text-teal font-body text-sm hover:bg-teal/20">Hoy</button>
+          <button v-if="historialVentas.length" @click="descargarPDFVentas"
+            class="px-4 py-2 bg-teal text-white rounded-xl font-body text-sm font-medium hover:bg-teal/85">📄 PDF</button>
+          <button v-if="historialVentas.length" @click="descargarExcelVentas"
+            class="px-4 py-2 bg-green-700 text-white rounded-xl font-body text-sm font-medium hover:bg-green-800">📊 Excel</button>
+          <button @click="verHistorial = false" class="w-9 h-9 text-gray-400 hover:text-gray-700" aria-label="Cerrar las ventas del día">✕</button>
+        </div>
+      </div>
+      <div v-if="historialVentas.length" class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+        <div v-for="r in resumenMetodos" :key="r.metodo" class="bg-gray-50 rounded-xl px-4 py-3">
+          <p class="font-body text-xs text-gray-500 mb-1">{{ r.label }}</p>
+          <p class="font-display font-bold text-teal text-base tabular-nums">{{ pesos(r.total) }}</p>
+        </div>
+        <div class="bg-teal/10 rounded-xl px-4 py-3">
+          <p class="font-body text-xs text-gray-600 mb-1">Total del día</p>
+          <p class="font-display font-bold text-teal text-base tabular-nums">{{ pesos(totalDia) }}</p>
+        </div>
+      </div>
+      <p v-if="!historialVentas.length" class="text-gray-500 font-body text-sm">Sin ventas para esta fecha.</p>
+      <div v-else class="overflow-x-auto">
+        <table class="w-full font-body text-sm">
+          <thead>
+            <tr class="text-left text-gray-500 border-b border-gray-200">
+              <th scope="col" class="pb-3 pr-4 font-semibold">#</th>
+              <th scope="col" class="pb-3 pr-4 font-semibold">Hora</th>
+              <th scope="col" class="pb-3 pr-4 font-semibold">Productos</th>
+              <th scope="col" class="pb-3 pr-4 font-semibold">Pago</th>
+              <th scope="col" class="pb-3 text-right font-semibold">Total</th>
+              <th scope="col" class="pb-3"><span class="sr-only">Acciones</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="v in historialVentas" :key="v.id" class="border-b border-gray-100 text-gray-700">
+              <td class="py-3 pr-4 text-gray-500">#{{ v.id }}</td>
+              <td class="py-3 pr-4 tabular-nums">{{ formatHora(v.fecha) }}</td>
+              <td class="py-3 pr-4">{{ v.items?.length || 0 }}</td>
+              <td class="py-3 pr-4 whitespace-nowrap">
+                <span v-if="v.metodo_pago" class="px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-700">{{ metodoLabel(v.metodo_pago) }}</span>
+                <span v-if="v.metodo_pago2" class="ml-1 px-2 py-0.5 rounded-full text-xs bg-teal/10 text-teal">+ {{ metodoLabel(v.metodo_pago2) }}</span>
+                <span v-if="!v.metodo_pago" class="text-gray-400">—</span>
               </td>
-              <td class="py-3 text-right font-bold text-teal">${{ parseFloat(v.total).toLocaleString('es-AR') }}</td>
-              <td class="py-3 pl-4 text-right">
+              <td class="py-3 text-right font-bold text-teal tabular-nums whitespace-nowrap">{{ pesos(v.total) }}</td>
+              <td class="py-3 pl-4">
                 <div class="flex gap-2 justify-end">
-                  <button
-                    @click="abrirDetalleVenta(v)"
-                    class="px-3 py-1 rounded-lg border border-gray-200 text-gray-500 text-xs font-body hover:border-teal hover:text-teal transition-colors"
-                  >Ver</button>
-                  <button
-                    @click="confirmarAnulacion(v)"
-                    class="px-3 py-1 rounded-lg border border-red-200 text-red-400 text-xs font-body hover:bg-red-50 transition-colors"
-                  >Anular</button>
+                  <button @click="ventaDetalle = v" class="px-3 py-1 rounded-lg border border-gray-200 text-gray-600 text-xs hover:border-teal hover:text-teal">Ver</button>
+                  <button @click="ventaAAnular = v" class="px-3 py-1 rounded-lg border border-red-200 text-red-600 text-xs hover:bg-red-50">Anular</button>
                 </div>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
-    </div>
+    </section>
 
-    <!-- Modal detalle de venta -->
-    <div v-if="ventaDetalle" class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
-      <div class="bg-white border border-gray-200 rounded-2xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
-        <div class="flex justify-between items-start mb-4">
+    <!-- ══ Cobrar ══ -->
+    <div v-if="modalCobro" class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" @click.self="cerrarCobro">
+      <div ref="cobroRef" role="dialog" aria-modal="true" aria-labelledby="titulo-cobro" tabindex="-1"
+           class="bg-white rounded-2xl w-full max-w-md max-h-[92vh] overflow-y-auto p-5 space-y-4 focus:outline-none">
+        <div class="flex items-start justify-between gap-3">
           <div>
-            <h2 class="font-display text-xl font-bold text-gray-900">Venta #{{ ventaDetalle.id }}</h2>
-            <p class="font-body text-sm text-gray-400">
-              {{ formatHora(ventaDetalle.fecha) }} ·
-              {{ metodosPago.find(m => m.value === ventaDetalle.metodo_pago)?.label || '—' }}
-              <template v-if="ventaDetalle.metodo_pago2">
-                + {{ metodosPago.find(m => m.value === ventaDetalle.metodo_pago2)?.label }}
-                (${{ parseFloat(ventaDetalle.monto_pago2).toLocaleString('es-AR') }})
-              </template>
+            <h2 id="titulo-cobro" class="font-display text-lg font-bold text-gray-900">Cobrar</h2>
+            <p class="font-body text-sm text-gray-500">{{ unidades }} {{ unidades === 1 ? 'unidad' : 'unidades' }}<template v-if="montoDescuento > 0"> · {{ descuentoNum }}% de descuento</template></p>
+          </div>
+          <p class="font-display text-3xl font-bold text-teal tabular-nums">{{ pesos(totalFinal) }}</p>
+        </div>
+
+        <div>
+          <p class="font-body text-xs text-gray-600 mb-1.5">{{ pagoDoble ? '1° forma de pago' : 'Forma de pago' }} <span class="hidden sm:inline text-gray-400">(teclas 1 a 6)</span></p>
+          <div class="grid grid-cols-3 gap-2">
+            <button
+              v-for="(m, n) in metodosPago" :key="m.value" :ref="el => { if (n === 0) primerMetodoRef = el }"
+              @click="elegirMetodo(m.value)"
+              class="relative flex flex-col items-center gap-1 py-2.5 px-1 rounded-xl border-2 font-body text-xs transition-colors"
+              :class="metodoPagoSeleccionado === m.value ? 'bg-teal border-teal text-white' : 'border-gray-200 text-gray-700 hover:border-teal/50'"
+              :aria-pressed="metodoPagoSeleccionado === m.value"
+            >
+              <span class="absolute top-1 left-2 text-[10px] opacity-60" aria-hidden="true">{{ n + 1 }}</span>
+              <span class="text-lg" aria-hidden="true">{{ m.icon }}</span>{{ m.label }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Efectivo: con cuánto paga y el vuelto -->
+        <div v-if="metodoPagoSeleccionado === 'efectivo' && !pagoDoble" class="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-3">
+          <label for="cobro-recibido" class="block font-body text-sm text-gray-700">💵 ¿Con cuánto paga?</label>
+          <input id="cobro-recibido" ref="recibidoRef" v-model.number="dineroRecibido" type="number" min="0" inputmode="numeric" placeholder="0"
+            @keydown.enter.prevent="confirmarVenta"
+            class="w-full h-12 px-3 text-xl font-semibold tabular-nums rounded-xl bg-white border border-amber-300 text-gray-900 focus:outline-none focus:border-teal" />
+          <div class="flex flex-wrap gap-2">
+            <button v-for="b in billetes" :key="b" @click="dineroRecibido = b"
+              class="px-3 py-1.5 rounded-lg bg-white border border-amber-300 font-body text-sm text-gray-800 hover:border-teal tabular-nums">
+              {{ b === totalFinal ? 'Justo' : pesos(b) }}</button>
+          </div>
+          <div v-if="dineroRecibido" class="flex justify-between items-baseline">
+            <span class="font-body text-gray-700">Vuelto</span>
+            <span class="font-display text-2xl font-bold tabular-nums" :class="vuelto >= 0 ? 'text-teal' : 'text-red-600'">{{ pesos(Math.max(vuelto, 0)) }}</span>
+          </div>
+          <p v-if="dineroRecibido && vuelto < 0" class="font-body text-xs text-red-600">Faltan {{ pesos(-vuelto) }}. Si paga una parte con otro medio, usá «Dividir en dos formas de pago».</p>
+        </div>
+
+        <!-- Cliente: si cualquiera de los dos medios es cuenta corriente -->
+        <div v-if="usaCuentaCorriente">
+          <label for="cobro-cliente" class="block font-body text-xs text-gray-600 mb-1">Cliente de la cuenta corriente *</label>
+          <select id="cobro-cliente" v-model="cuentaSeleccionada"
+            class="w-full px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 text-gray-800 font-body text-sm focus:outline-none focus:border-teal">
+            <option value="">Elegí el cliente…</option>
+            <option v-for="c in clientesCta" :key="c.id" :value="c.id">{{ c.nombre }}</option>
+          </select>
+        </div>
+
+        <!-- Pago dividido -->
+        <button v-if="metodoPagoSeleccionado" @click="alternarPagoDoble"
+          class="w-full py-2 rounded-xl border-2 font-body text-sm transition-colors"
+          :class="pagoDoble ? 'border-teal bg-teal/10 text-teal font-semibold' : 'border-dashed border-gray-300 text-gray-600 hover:border-gray-400'">
+          {{ pagoDoble ? '✓ Pago dividido en dos formas' : '＋ Dividir en dos formas de pago' }}
+        </button>
+        <div v-if="pagoDoble" class="space-y-2 bg-teal/5 border border-teal/20 rounded-xl p-3">
+          <p class="font-body text-xs text-gray-600">2° forma de pago</p>
+          <div class="grid grid-cols-3 gap-2">
+            <button v-for="m in metodosPago.filter(x => x.value !== metodoPagoSeleccionado)" :key="m.value"
+              @click="metodoPago2 = m.value"
+              class="flex flex-col items-center gap-1 py-2 px-1 rounded-xl border-2 font-body text-xs transition-colors"
+              :class="metodoPago2 === m.value ? 'bg-teal border-teal text-white' : 'border-gray-200 text-gray-700 hover:border-teal/50'"
+              :aria-pressed="metodoPago2 === m.value">
+              <span class="text-lg" aria-hidden="true">{{ m.icon }}</span>{{ m.label }}
+            </button>
+          </div>
+          <div v-if="metodoPago2">
+            <label for="cobro-monto2" class="block font-body text-xs text-gray-600 mb-1">Monto con {{ metodoLabel(metodoPago2) }}</label>
+            <div class="flex gap-2">
+              <input id="cobro-monto2" v-model.number="montoPago2" type="number" min="1" :max="totalFinal - 1" placeholder="0"
+                class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border border-teal/30 text-gray-800 font-body text-sm tabular-nums focus:outline-none focus:border-teal" />
+              <button type="button" @click="montoPago2 = Math.round(totalFinal / 2)"
+                class="px-3 py-2 rounded-xl border border-teal/40 text-teal font-body text-xs font-semibold hover:bg-teal/10">Mitad</button>
+            </div>
+            <p v-if="montoPago2 > 0" class="font-body text-xs text-gray-600 mt-1 tabular-nums">
+              {{ metodoLabel(metodoPagoSeleccionado) }}: {{ pesos(totalFinal - montoPago2) }} · {{ metodoLabel(metodoPago2) }}: {{ pesos(montoPago2) }}
             </p>
           </div>
-          <button @click="ventaDetalle = null" class="text-gray-400 hover:text-gray-700 text-xl">✕</button>
         </div>
 
-        <!-- Items agrupados por categoría -->
-        <div class="space-y-1 mb-4">
-          <template v-for="(items, cat) in itemsAgrupados(ventaDetalle.items)" :key="cat">
-            <p class="font-body text-xs font-semibold text-gray-400 uppercase mt-3 mb-1">{{ cat }}</p>
-            <div
-              v-for="item in items"
-              :key="item.id"
-              class="flex justify-between items-center bg-gray-50 rounded-xl px-4 py-2"
-            >
-              <div>
-                <p class="font-body text-sm text-gray-900">{{ item.producto?.nombre }}</p>
-                <p class="font-body text-xs text-gray-400">{{ item.cantidad }}x ${{ parseFloat(item.precio_unit).toLocaleString('es-AR') }}</p>
-              </div>
-              <span class="font-body text-sm font-bold text-teal">${{ parseFloat(item.subtotal).toLocaleString('es-AR') }}</span>
-            </div>
-          </template>
-        </div>
+        <details v-if="esAdmin" class="font-body text-sm" :open="fechaVenta !== hoy()">
+          <summary class="cursor-pointer text-gray-500">Cargarla con otra fecha</summary>
+          <input v-model="fechaVenta" type="date" aria-label="Fecha de la venta"
+            class="mt-2 w-full px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 text-gray-800 text-sm focus:outline-none focus:border-teal" />
+        </details>
 
-        <div class="border-t border-gray-200 pt-3 space-y-1">
-          <div v-if="ventaDetalle.descuento > 0" class="flex justify-between font-body text-sm text-red-400">
-            <span>Descuento ({{ ventaDetalle.descuento }}%)</span>
-            <span>aplicado</span>
-          </div>
-          <div v-if="parseFloat(ventaDetalle.costo_envio) > 0" class="flex justify-between font-body text-sm text-blue-500">
-            <span>🚚 Envío</span>
-            <span>+ ${{ parseFloat(ventaDetalle.costo_envio).toLocaleString('es-AR') }}</span>
-          </div>
-          <div v-if="parseFloat(ventaDetalle.sena_aplicada) > 0" class="flex justify-between font-body text-sm text-[#885784]">
-            <span>🎂 Seña cobrada antes</span>
-            <span>- ${{ parseFloat(ventaDetalle.sena_aplicada).toLocaleString('es-AR') }}</span>
-          </div>
-          <p v-if="ventaDetalle.nota" class="font-body text-xs text-gray-500">📝 {{ ventaDetalle.nota }}</p>
-          <div class="flex justify-between font-body font-bold text-gray-900">
-            <span>Total</span>
-            <span class="text-teal text-lg">${{ parseFloat(ventaDetalle.total).toLocaleString('es-AR') }}</span>
-          </div>
-        </div>
+        <p v-if="ventaErr" class="text-red-600 text-sm font-body" role="alert">{{ ventaErr }}</p>
 
-        <div class="flex gap-3 mt-5">
-          <button
-            @click="imprimirTicketHistorial(ventaDetalle)"
-            class="flex-1 py-3 border border-gray-300 text-gray-700 font-body text-sm font-medium rounded-xl
-                   hover:border-teal hover:text-teal transition-colors"
-          >🖨️ Reimprimir</button>
-          <button
-            @click="abrirEditarPago(ventaDetalle)"
-            class="flex-1 py-3 border border-teal/40 text-teal font-body text-sm font-medium rounded-xl
-                   hover:bg-teal/5 transition-colors"
-          >✏️ Editar pago</button>
-          <button
-            @click="confirmarAnulacion(ventaDetalle); ventaDetalle = null"
-            class="flex-1 py-3 border border-red-200 text-red-400 font-body text-sm font-medium rounded-xl
-                   hover:bg-red-50 transition-colors"
-          >Anular</button>
+        <div class="flex gap-3">
+          <button @click="cerrarCobro"
+            class="flex-1 py-3 rounded-xl border border-gray-200 text-gray-600 font-body text-sm hover:border-gray-400">
+            Cancelar <kbd :class="[KBD, 'ml-1 hidden sm:inline']">Esc</kbd></button>
+          <button ref="confirmarRef" @click="confirmarVenta" :disabled="!puedeConfirmar"
+            class="flex-[1.4] py-3 bg-oro text-gray-900 font-body font-bold rounded-xl hover:brightness-95 disabled:opacity-40 disabled:cursor-not-allowed">
+            {{ enviandoVenta ? 'Guardando…' : 'Confirmar' }} <kbd :class="[KBD, 'ml-1 hidden sm:inline bg-white/60 border-gray-900/20']">Enter</kbd></button>
         </div>
       </div>
     </div>
 
-    <!-- Modal editar forma de pago -->
-    <div v-if="modalEditarPago" class="fixed inset-0 bg-black/70 z-[60] flex items-center justify-center p-4">
-      <div class="bg-white border border-gray-200 rounded-2xl p-6 w-full max-w-sm space-y-4">
+    <!-- Detalle de una venta del historial -->
+    <div v-if="ventaDetalle" class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" @click.self="ventaDetalle = null">
+      <div role="dialog" aria-modal="true" class="bg-white rounded-2xl p-5 sm:p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto">
+        <div class="flex justify-between items-start mb-4">
+          <div>
+            <h2 class="font-display text-xl font-bold text-gray-900">Venta #{{ ventaDetalle.id }}</h2>
+            <p class="font-body text-sm text-gray-500">
+              {{ formatHora(ventaDetalle.fecha) }} · {{ metodoLabel(ventaDetalle.metodo_pago) }}
+              <template v-if="ventaDetalle.metodo_pago2">+ {{ metodoLabel(ventaDetalle.metodo_pago2) }} ({{ pesos(ventaDetalle.monto_pago2) }})</template>
+            </p>
+          </div>
+          <button @click="ventaDetalle = null" class="w-9 h-9 text-gray-400 hover:text-gray-700 text-xl" aria-label="Cerrar">✕</button>
+        </div>
+        <table class="w-full font-body text-sm mb-4">
+          <thead>
+            <tr class="text-left text-[11px] uppercase tracking-wide text-gray-500 border-b border-gray-200">
+              <th scope="col" class="py-2 pr-2 font-semibold">Descripción</th>
+              <th scope="col" class="py-2 px-2 font-semibold text-center">Cant.</th>
+              <th scope="col" class="py-2 px-2 font-semibold text-right">P. unit.</th>
+              <th scope="col" class="py-2 pl-2 font-semibold text-right">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="it in ventaDetalle.items" :key="it.id" class="border-b border-gray-100">
+              <td class="py-2 pr-2 text-gray-900">{{ it.producto?.nombre || '—' }}<span class="block text-[11px] font-mono text-gray-500">{{ it.producto?.codigo }}</span></td>
+              <td class="py-2 px-2 text-center tabular-nums">{{ it.cantidad }}</td>
+              <td class="py-2 px-2 text-right tabular-nums whitespace-nowrap">{{ pesos(it.precio_unit) }}</td>
+              <td class="py-2 pl-2 text-right font-semibold tabular-nums whitespace-nowrap">{{ pesos(it.subtotal) }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <dl class="font-body text-sm space-y-1">
+          <div v-if="parseFloat(ventaDetalle.descuento) > 0" class="flex justify-between text-gray-700">
+            <dt>Subtotal</dt><dd class="tabular-nums">{{ pesos(subtotalDe(ventaDetalle)) }}</dd>
+          </div>
+          <div v-if="parseFloat(ventaDetalle.descuento) > 0" class="flex justify-between text-red-700">
+            <dt>Descuento ({{ parseFloat(ventaDetalle.descuento) }}%)</dt><dd class="tabular-nums">− {{ pesos(subtotalDe(ventaDetalle) * parseFloat(ventaDetalle.descuento) / 100) }}</dd>
+          </div>
+          <p v-if="ventaDetalle.nota" class="text-xs text-gray-500">📝 {{ ventaDetalle.nota }}</p>
+          <div class="flex justify-between font-bold text-gray-900 pt-1">
+            <dt>Total</dt><dd class="text-teal text-lg tabular-nums">{{ pesos(ventaDetalle.total) }}</dd>
+          </div>
+        </dl>
+        <div class="flex flex-wrap gap-3 mt-5">
+          <button @click="imprimirVentaHistorial(ventaDetalle)"
+            class="flex-1 py-3 border border-gray-300 text-gray-700 font-body text-sm font-medium rounded-xl hover:border-teal hover:text-teal">🖨️ Reimprimir</button>
+          <button @click="abrirEditarPago(ventaDetalle)"
+            class="flex-1 py-3 border border-teal/40 text-teal font-body text-sm font-medium rounded-xl hover:bg-teal/5">✏️ Editar pago</button>
+          <button @click="ventaAAnular = ventaDetalle; ventaDetalle = null"
+            class="flex-1 py-3 border border-red-200 text-red-600 font-body text-sm font-medium rounded-xl hover:bg-red-50">Anular</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Editar forma de pago -->
+    <div v-if="modalEditarPago" class="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-4">
+      <div role="dialog" aria-modal="true" class="bg-white rounded-2xl p-6 w-full max-w-sm space-y-4">
         <h2 class="font-display text-lg font-bold text-gray-900">Editar forma de pago</h2>
-        <p class="font-body text-xs text-gray-400">Venta #{{ ventaDetalle?.id }} · Total ${{ parseFloat(ventaDetalle?.total || 0).toLocaleString('es-AR') }}</p>
-
+        <p class="font-body text-xs text-gray-500">Venta #{{ ventaDetalle?.id }} · Total {{ pesos(ventaDetalle?.total) }}</p>
         <div>
-          <label class="block font-body text-xs text-gray-500 mb-1.5">Método principal</label>
+          <p class="font-body text-xs text-gray-600 mb-1.5">Forma de pago principal</p>
           <div class="grid grid-cols-3 gap-2">
-            <button
-              v-for="metodo in metodosPago"
-              :key="metodo.value"
-              @click="editPago.metodo_pago = metodo.value; if (editPago.metodo_pago2 === metodo.value) { editPago.metodo_pago2 = ''; editPago.monto_pago2 = '' }"
-              class="flex flex-col items-center gap-1 py-2 px-1 rounded-xl border-2 font-body text-xs transition-all"
-              :class="editPago.metodo_pago === metodo.value ? 'bg-teal border-teal text-white' : 'border-gray-200 text-gray-500 hover:border-teal/50'"
-            >
-              <span class="text-lg">{{ metodo.icon }}</span>{{ metodo.label }}
+            <button v-for="m in metodosPago" :key="m.value"
+              @click="editPago.metodo_pago = m.value; if (editPago.metodo_pago2 === m.value) { editPago.metodo_pago2 = ''; editPago.monto_pago2 = '' }"
+              class="flex flex-col items-center gap-1 py-2 px-1 rounded-xl border-2 font-body text-xs transition-colors"
+              :class="editPago.metodo_pago === m.value ? 'bg-teal border-teal text-white' : 'border-gray-200 text-gray-700 hover:border-teal/50'">
+              <span class="text-lg" aria-hidden="true">{{ m.icon }}</span>{{ m.label }}
             </button>
           </div>
         </div>
-
         <div v-if="editPago.metodo_pago" class="space-y-2">
-          <label class="block font-body text-xs text-gray-500">2° método (opcional)</label>
+          <p class="font-body text-xs text-gray-600">2° forma de pago (opcional)</p>
           <div class="grid grid-cols-3 gap-2">
-            <button
-              v-for="metodo in metodosPago.filter(m => m.value !== editPago.metodo_pago)"
-              :key="metodo.value"
-              @click="editPago.metodo_pago2 = editPago.metodo_pago2 === metodo.value ? '' : metodo.value"
-              class="flex flex-col items-center gap-1 py-2 px-1 rounded-xl border-2 font-body text-xs transition-all"
-              :class="editPago.metodo_pago2 === metodo.value ? 'bg-teal border-teal text-white' : 'border-gray-200 text-gray-500 hover:border-teal/50'"
-            >
-              <span class="text-lg">{{ metodo.icon }}</span>{{ metodo.label }}
+            <button v-for="m in metodosPago.filter(x => x.value !== editPago.metodo_pago)" :key="m.value"
+              @click="editPago.metodo_pago2 = editPago.metodo_pago2 === m.value ? '' : m.value"
+              class="flex flex-col items-center gap-1 py-2 px-1 rounded-xl border-2 font-body text-xs transition-colors"
+              :class="editPago.metodo_pago2 === m.value ? 'bg-teal border-teal text-white' : 'border-gray-200 text-gray-700 hover:border-teal/50'">
+              <span class="text-lg" aria-hidden="true">{{ m.icon }}</span>{{ m.label }}
             </button>
           </div>
-          <input
-            v-if="editPago.metodo_pago2"
-            v-model.number="editPago.monto_pago2"
-            type="number" min="1" placeholder="Monto 2° método ($)"
-            class="w-full px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 text-gray-800 font-body text-sm focus:outline-none focus:border-teal"
-          />
+          <input v-if="editPago.metodo_pago2" v-model.number="editPago.monto_pago2" type="number" min="1" placeholder="Monto de la 2° forma ($)"
+            aria-label="Monto de la segunda forma de pago"
+            class="w-full px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 text-gray-800 font-body text-sm focus:outline-none focus:border-teal" />
         </div>
-
-        <!-- Cliente: si la venta pasa a tener una parte en cuenta corriente -->
         <div v-if="editPago.metodo_pago === 'cuenta_corriente' || editPago.metodo_pago2 === 'cuenta_corriente'">
-          <label class="block font-body text-xs text-gray-500 mb-1">Cliente de la cuenta corriente</label>
-          <select v-model="editPago.cuenta_id"
+          <label for="edit-cliente" class="block font-body text-xs text-gray-600 mb-1">Cliente de la cuenta corriente</label>
+          <select id="edit-cliente" v-model="editPago.cuenta_id"
             class="w-full px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 text-gray-800 font-body text-sm focus:outline-none focus:border-teal">
             <option value="">— El mismo de antes —</option>
             <option v-for="c in clientesCta" :key="c.id" :value="c.id">{{ c.nombre }}</option>
           </select>
-          <p class="font-body text-xs text-gray-400 mt-1">La parte a cuenta se carga (o se corrige) en la cuenta de ese cliente.</p>
+          <p class="font-body text-xs text-gray-500 mt-1">La parte a cuenta se carga (o se corrige) en la cuenta de ese cliente.</p>
         </div>
-        <p v-if="editPago.error" class="font-body text-xs text-red-500">{{ editPago.error }}</p>
-
+        <p v-if="editPago.error" class="font-body text-xs text-red-600">{{ editPago.error }}</p>
         <div class="flex gap-3 pt-2">
-          <button
-            @click="modalEditarPago = false"
-            class="flex-1 py-2.5 rounded-xl border border-gray-200 text-gray-500 font-body text-sm hover:border-gray-400 transition-colors"
-          >Cancelar</button>
-          <button
-            @click="guardarEditarPago"
-            :disabled="!editPago.metodo_pago || editPago.guardando"
-            class="flex-1 py-2.5 bg-teal text-white font-body text-sm font-semibold rounded-xl hover:bg-teal/80 transition-all disabled:opacity-40"
-          >{{ editPago.guardando ? 'Guardando...' : 'Guardar' }}</button>
+          <button @click="modalEditarPago = false" class="flex-1 py-2.5 rounded-xl border border-gray-200 text-gray-600 font-body text-sm hover:border-gray-400">Cancelar</button>
+          <button @click="guardarEditarPago" :disabled="!editPago.metodo_pago || editPago.guardando"
+            class="flex-1 py-2.5 bg-teal text-white font-body text-sm font-semibold rounded-xl hover:bg-teal/85 disabled:opacity-40">
+            {{ editPago.guardando ? 'Guardando…' : 'Guardar' }}</button>
         </div>
       </div>
     </div>
 
-    <!-- Modal confirmación anulación -->
-    <div v-if="ventaAAnular" class="fixed inset-0 bg-black/70 z-[60] flex items-center justify-center p-4">
-      <div class="bg-white border border-gray-200 rounded-2xl p-6 w-full max-w-sm">
+    <!-- Confirmar anulación -->
+    <div v-if="ventaAAnular" class="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-4">
+      <div role="alertdialog" aria-modal="true" class="bg-white rounded-2xl p-6 w-full max-w-sm">
         <h2 class="font-display text-lg font-bold text-gray-900 mb-2">Anular venta #{{ ventaAAnular.id }}</h2>
-        <p class="font-body text-sm text-gray-500 mb-1">
-          Total: <span class="font-bold text-gray-900">${{ parseFloat(ventaAAnular.total).toLocaleString('es-AR') }}</span>
-        </p>
-        <p class="font-body text-sm text-red-400 mb-6">
-          Se revertirá el stock de {{ ventaAAnular.items?.length || 0 }} producto(s). Esta acción no se puede deshacer.
-        </p>
+        <p class="font-body text-sm text-gray-600 mb-1">Total: <b class="text-gray-900 tabular-nums">{{ pesos(ventaAAnular.total) }}</b></p>
+        <p class="font-body text-sm text-red-600 mb-6">Vuelve al stock lo de {{ ventaAAnular.items?.length || 0 }} producto(s). No se puede deshacer.</p>
         <div class="flex gap-3">
-          <button
-            @click="ventaAAnular = null"
-            class="flex-1 py-3 rounded-xl border border-gray-200 text-gray-500 font-body text-sm hover:border-gray-400 transition-colors"
-          >Cancelar</button>
-          <button
-            @click="anularVenta"
-            :disabled="anulando"
-            class="flex-1 py-3 bg-red-500 text-white font-body text-sm font-semibold rounded-xl
-                   hover:bg-red-600 transition-colors disabled:opacity-50"
-          >{{ anulando ? 'Anulando...' : 'Confirmar anulación' }}</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Modal rechazar pedido online -->
-    <div v-if="pedidoARechazar" class="fixed inset-0 bg-black/70 z-[60] flex items-center justify-center p-4">
-      <div class="bg-white border border-gray-200 rounded-2xl p-6 w-full max-w-sm">
-        <h2 class="font-display text-lg font-bold text-gray-900 mb-2">Rechazar pedido #{{ pedidoARechazar.id }}</h2>
-        <p class="font-body text-sm text-gray-500 mb-1">
-          {{ pedidoARechazar.nombre }} · <span class="font-bold text-gray-900">${{ parseFloat(pedidoARechazar.total).toLocaleString('es-AR') }}</span>
-        </p>
-        <p class="font-body text-sm text-gray-400 mb-6">El pedido se marcará como cancelado y saldrá de la lista. No afecta el stock.</p>
-        <div class="flex gap-3">
-          <button
-            @click="pedidoARechazar = null"
-            class="flex-1 py-3 rounded-xl border border-gray-200 text-gray-500 font-body text-sm hover:border-gray-400 transition-colors"
-          >Cancelar</button>
-          <button
-            @click="rechazarPedido"
-            :disabled="rechazando"
-            class="flex-1 py-3 bg-red-500 text-white font-body text-sm font-semibold rounded-xl hover:bg-red-600 transition-colors disabled:opacity-50"
-          >{{ rechazando ? 'Rechazando...' : 'Confirmar rechazo' }}</button>
+          <button @click="ventaAAnular = null" class="flex-1 py-3 rounded-xl border border-gray-200 text-gray-600 font-body text-sm hover:border-gray-400">Cancelar</button>
+          <button @click="anularVenta" :disabled="anulando"
+            class="flex-1 py-3 bg-red-600 text-white font-body text-sm font-semibold rounded-xl hover:bg-red-700 disabled:opacity-50">
+            {{ anulando ? 'Anulando…' : 'Anular' }}</button>
         </div>
       </div>
     </div>
@@ -896,463 +622,559 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import axios from 'axios'
 import html2pdf from 'html2pdf.js'
 import * as XLSX from 'xlsx'
-import ProductSelect from '@/components/admin/ProductSelect.vue'
-import { conectarImpresora, imprimirTicketESCPOS } from '@/utils/printer.js'
-import { fechaLarga } from '@/brand/marca'
+import { conectarImpresora, imprimirTicketESCPOS, NEGOCIO } from '@/utils/printer.js'
 
-const productos        = ref([])
-const barcodeRaw       = ref('')
-const barcodeError     = ref('')
-const selectedId       = ref('')
-const cantidadVenta    = ref(1)
-const tipoVenta        = ref('local')
-const carrito          = ref([])
-const enviandoVenta    = ref(false)
-const ventaOk          = ref('')
-const ventaErr         = ref('')
-const historialVentas       = ref([])
-const barcodeInput          = ref(null)
-const barcodeTimer          = ref(null)
-const cantidadBarcodeInput  = ref(null)
-const productoEscaneado     = ref(null)
-const cantidadBarcode       = ref(1)
-const modalPago             = ref(false)
-const ultimaVenta           = ref(null)
-const ventaDetalle          = ref(null)
-const impresoraConectada    = ref(false)
-const impresoraError        = ref('')
-const ventaAAnular          = ref(null)
-const anulando              = ref(false)
-const metodoPagoSeleccionado = ref('')
-const pagoDoble              = ref(false)
-const metodoPago2            = ref('')
-const montoPago2             = ref('')
-const dineroRecibido         = ref(null)
-const modalEditarPago        = ref(false)
-const editPago               = ref({ metodo_pago: '', metodo_pago2: '', monto_pago2: '', cuenta_id: '', error: '', guardando: false })
-const descuentoPct           = ref(0)
-const costoEnvio             = ref(0)
-const fechaVenta             = ref('')
-const hoyISO                 = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
-const filtroFecha            = ref(hoyISO)
-const clientesCta            = ref([])
-const cuentaSeleccionada     = ref('')
-// Cuenta corriente como 1° o 2° medio (en un pago dividido solo esa parte va a la cuenta del cliente)
-const usaCuentaCorriente     = computed(() =>
-  metodoPagoSeleccionado.value === 'cuenta_corriente' || (pagoDoble.value && metodoPago2.value === 'cuenta_corriente'))
-const categoriaActiva        = ref('')
-// Pedidos web en estado "pendiente". Se separan en dos listas según si ya llegó el WhatsApp
-// del cliente (si el backend todavía no manda el dato, cuentan como llegados: igual que antes).
-const pedidosWeb             = ref([])
-// Orden: primero los encargos que se entregan hoy (o atrasados), después los pedidos comunes
-// y al final los encargos para días siguientes, del más cercano al más lejano.
-const pedidosPendientes      = computed(() => {
-  const grupo = p => !p.fecha_entrega ? 1 : (p.fecha_entrega <= hoyISO ? 0 : 2)
-  return pedidosWeb.value
-    .filter(p => p.whatsapp_recibido !== false)
-    .map((p, i) => ({ p, i }))
-    .sort((a, b) => grupo(a.p) - grupo(b.p)
-      || (grupo(a.p) !== 1 ? a.p.fecha_entrega.localeCompare(b.p.fecha_entrega) : a.i - b.i))
-    .map(x => x.p)
-})
-const TRES_DIAS_MS           = 3 * 24 * 60 * 60 * 1000
-const pedidosSinWhatsApp     = computed(() => pedidosWeb.value.filter(p =>
-  p.whatsapp_recibido === false && Date.now() - new Date(p.fecha).getTime() < TRES_DIAS_MS))
-const confirmandoWa          = ref(null)
-const pedidoActivo           = ref(null)
-const pedidoARechazar        = ref(null)
-const senaForm               = ref(null)   // { pedido, monto, metodo, guardando, error }
-const rechazando             = ref(false)
-let   pollPedidos            = null
+const TZ = 'America/Argentina/Buenos_Aires'
+const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })   // YYYY-MM-DD
+
+// Clases repetidas
+const OPCION = 'inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-gray-200 bg-white font-body text-sm text-gray-700 hover:border-teal hover:text-teal transition-colors whitespace-nowrap'
+const KBD    = 'inline-block px-1.5 py-0.5 rounded border border-gray-300 bg-gray-50 font-mono text-[11px] leading-none text-gray-700'
+
+// localStorage puede no estar (modo privado, bloqueado): nunca romper la caja por eso
+const leer    = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def } catch { return def } }
+const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* sin almacenamiento */ } }
+
+const sesion  = k => { try { return localStorage.getItem(k) || '' } catch { return '' } }
+const usuario = sesion('ceketo_admin')
+const esAdmin = sesion('ceketo_rol') === 'admin'
 
 const metodosPago = [
-  { value: 'efectivo',          label: 'Efectivo',       icon: '💵' },
-  { value: 'transferencia',     label: 'Transferencia',  icon: '🏦' },
-  { value: 'debito',            label: 'Débito',         icon: '💳' },
-  { value: 'credito',           label: 'Crédito',        icon: '💳' },
-  { value: 'qr',                label: 'QR',             icon: '📱' },
-  { value: 'cuenta_corriente',  label: 'Cta. Corriente', icon: '🤝' },
+  { value: 'efectivo',         label: 'Efectivo',       icon: '💵' },
+  { value: 'transferencia',    label: 'Transferencia',  icon: '🏦' },
+  { value: 'debito',           label: 'Débito',         icon: '💳' },
+  { value: 'credito',          label: 'Crédito',        icon: '💳' },
+  { value: 'qr',               label: 'QR',             icon: '📱' },
+  { value: 'cuenta_corriente', label: 'Cta. corriente', icon: '🤝' },
 ]
+const metodoLabel = v => metodosPago.find(m => m.value === v)?.label || v || '—'
 
-const categoriasConProductos = computed(() => {
-  const mapa = {}
-  for (const p of productos.value) {
-    const key = p.categoria?.codigo || 'SIN'
-    if (!mapa[key]) mapa[key] = { codigo: key, nombre: p.categoria?.nombre || 'Sin categoría', productos: [] }
-    mapa[key].productos.push(p)
-  }
-  return Object.values(mapa)
-})
+const pesos = n => '$' + (Number(n) || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 })
+const redondear = n => Math.round((Number(n) || 0) * 100) / 100
+const normalizar = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+const formatHora = f => new Date(f).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: TZ })
+const fechaHoyLarga = new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: TZ })
 
-const productosFiltrados = computed(() => {
-  const cat = categoriasConProductos.value.find(c => c.codigo === categoriaActiva.value)
-  return cat?.productos || []
-})
+// En el celular el buscador es angosto: texto de ayuda más corto
+const consultaChica = window.matchMedia('(max-width: 639px)')
+const pantallaChica = ref(consultaChica.matches)
+const alCambiarPantalla = e => { pantallaChica.value = e.matches }
 
-const totalCarrito = computed(() =>
-  carrito.value.reduce((acc, i) => acc + i.precio * i.cantidad, 0)
-)
+// ── Productos ────────────────────────────────────────────────────────────────
+const productos = ref([])
+const masVendidosIds = ref([])
+let ultimaCarga = 0
 
-const montoDescuento = computed(() =>
-  Math.round(totalCarrito.value * (descuentoPct.value || 0) / 100)
-)
+const porId = computed(() => new Map(productos.value.map(p => [p.id, p])))
+const indice = computed(() => productos.value.map(p => ({
+  p, texto: normalizar(`${p.nombre} ${p.codigo} ${p.codigo_barras || ''}`),
+})))
+const rapidos = computed(() => masVendidosIds.value.map(id => porId.value.get(id)).filter(Boolean))
 
-// Encargo con seña ya cobrada: al entregarlo se cobra solo el saldo
-const senaAplicada = computed(() =>
-  pedidoActivo.value?.sena_venta_id ? (parseFloat(pedidoActivo.value.sena_monto) || 0) : 0
-)
-
-const totalFinal = computed(() =>
-  totalCarrito.value - montoDescuento.value + (parseFloat(costoEnvio.value) || 0) - senaAplicada.value
-)
-
-const resumenMetodos = computed(() => {
-  const mapa = {}
-  const acumular = (metodo, monto) => {
-    if (!metodo || monto <= 0) return
-    if (!mapa[metodo]) {
-      const m = metodosPago.find(x => x.value === metodo)
-      mapa[metodo] = { metodo, label: m?.label || metodo, total: 0 }
-    }
-    mapa[metodo].total += monto
-  }
-  for (const v of historialVentas.value) {
-    // Pago dividido: monto_pago2 va al 2º método; el resto, al 1º (igual que el backend)
-    const total  = parseFloat(v.total) || 0
-    const monto2 = v.metodo_pago2 && v.monto_pago2 ? parseFloat(v.monto_pago2) : 0
-    const monto1 = total - monto2
-    acumular(v.metodo_pago || 'sin_metodo', monto1)
-    if (monto2 > 0) acumular(v.metodo_pago2, monto2)
-  }
-  return Object.values(mapa)
-})
-
-const totalDia = computed(() =>
-  historialVentas.value.reduce((acc, v) => acc + (parseFloat(v.total) || 0), 0)
-)
-
-const vuelto = computed(() => {
-  if (metodoPagoSeleccionado.value !== 'efectivo' || dineroRecibido.value === null) return null
-  return (Number(dineroRecibido.value) || 0) - totalFinal.value
-})
-
-const filtroFechaLabel = computed(() => {
-  if (filtroFecha.value === hoyISO) return 'Hoy'
-  const [y, m, d] = filtroFecha.value.split('-')
-  return `${d}/${m}/${y}`
-})
-
-function formatHora(fecha) {
-  return new Date(fecha).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' })
-}
-
-function onBarcodeInput() {
-  clearTimeout(barcodeTimer.value)
-  if (!barcodeRaw.value.trim()) return
-  barcodeTimer.value = setTimeout(() => {
-    buscarPorBarcode()
-  }, 300)
-}
-
-async function buscarPorBarcode() {
-  barcodeError.value = ''
-  const codigo = barcodeRaw.value.replace(/\*/g, '').trim()
-  if (!codigo) return
+async function cargarProductos() {
   try {
-    const { data } = await axios.get(`/api/productos/barcode/${codigo}`)
-    productoEscaneado.value = data
-    cantidadBarcode.value   = 1
-    barcodeRaw.value = ''
-    await nextTick()
-    cantidadBarcodeInput.value?.focus()
-    cantidadBarcodeInput.value?.select()
-  } catch {
-    // No es un producto del minimarket: ¿está en el catálogo de códigos de barras?
+    const { data } = await axios.get('/api/productos', { params: { limit: 5000 } })
+    productos.value = data
+    ultimaCarga = Date.now()
+  } catch { /* se reintenta al volver a la pestaña */ }
+}
+
+async function cargarMasVendidos() {
+  try {
+    const { data } = await axios.get('/api/productos/mas-vendidos', { params: { limit: 10 } })
+    masVendidosIds.value = data.filter(p => p.total_vendido > 0).map(p => p.id)
+  } catch { masVendidosIds.value = [] }
+}
+
+// ── Venta en curso (queda guardada si se recarga la página) ─────────────────
+const guardada = leer('mm_venta_actual', null)
+const carrito        = ref(Array.isArray(guardada?.items) ? guardada.items : [])
+const descuentoPct   = ref(Number(guardada?.descuento) || 0)
+const ultimoAgregado = ref(null)
+const confirmarVaciar = ref(false)
+watch([carrito, descuentoPct], () => guardar('mm_venta_actual', { items: carrito.value, descuento: descuentoPct.value }), { deep: true })
+
+const descuentoNum   = computed(() => Math.min(Math.max(Number(descuentoPct.value) || 0, 0), 100))
+const lineaTotal     = i => redondear((Number(i.precio) || 0) * (Number(i.cantidad) || 0))
+const subtotal       = computed(() => redondear(carrito.value.reduce((a, i) => a + lineaTotal(i), 0)))
+const unidades       = computed(() => carrito.value.reduce((a, i) => a + (Number(i.cantidad) || 0), 0))
+const montoDescuento = computed(() => redondear(subtotal.value * descuentoNum.value / 100))
+const totalFinal     = computed(() => redondear(subtotal.value - montoDescuento.value))
+
+const stockDe = item => porId.value.get(item.producto_id)?.stock ?? 0
+function problemaDe(item) {
+  if (!(Number(item.precio) > 0)) return 'precio'
+  const p = porId.value.get(item.producto_id)   // mientras no cargó la lista, no se marca nada
+  if (p && p.stock < item.cantidad) return 'stock'
+  return null
+}
+const hayProblemas = computed(() => carrito.value.some(problemaDe))
+const puedeCobrar  = computed(() => carrito.value.length > 0 && !hayProblemas.value && totalFinal.value > 0)
+
+function agregarAlCarrito(prod, cant = 1) {
+  cant = Math.max(1, Math.round(Number(cant) || 1))
+  if (ventaOk.value && !carrito.value.length) ventaOk.value = null   // arrancó el próximo cliente
+  confirmarVaciar.value = false
+  const existente = carrito.value.find(i => i.producto_id === prod.id)
+  if (existente) existente.cantidad += cant
+  else carrito.value.push({
+    producto_id:  prod.id,
+    codigo:       prod.codigo_barras || prod.codigo,
+    nombre:       prod.nombre,
+    precio:       parseFloat(prod.precio) || 0,
+    precio_lista: parseFloat(prod.precio) || 0,
+    cantidad:     cant,
+    categoria:    prod.categoria?.nombre || 'Otros',
+  })
+  ultimoAgregado.value = prod.id
+  cantidadEntrada.value = 1
+  pitido(true)
+  nextTick(() => tablaRef.value?.querySelector(`[data-pid="${prod.id}"]`)?.scrollIntoView({ block: 'nearest' }))
+}
+
+function cambiarCantidad(item, delta) {
+  item.cantidad = Math.max(1, (Number(item.cantidad) || 1) + delta)
+  ultimoAgregado.value = item.producto_id
+}
+function normalizarCantidad(item) {
+  item.cantidad = Math.max(1, Math.round(Number(item.cantidad) || 1))
+}
+function normalizarDescuento() {
+  descuentoPct.value = descuentoNum.value
+}
+function quitar(i) {
+  const [fuera] = carrito.value.splice(i, 1)
+  if (fuera?.producto_id === ultimoAgregado.value) ultimoAgregado.value = null
+  enfocarBusqueda()
+}
+function vaciar() {
+  carrito.value = []
+  descuentoPct.value = 0
+  confirmarVaciar.value = false
+  ultimoAgregado.value = null
+  enfocarBusqueda()
+}
+
+// Arreglos en la misma línea: precio que falta (se guarda en el producto) o stock que no se cargó
+const arreglos = ref({})
+function arreglo(item) {
+  if (!arreglos.value[item.producto_id]) arreglos.value[item.producto_id] = { precio: null, stock: item.cantidad, guardando: false, error: '' }
+  return arreglos.value[item.producto_id]
+}
+async function guardarPrecio(item) {
+  const a = arreglo(item)
+  const precio = Number(a.precio)
+  if (!(precio > 0)) { a.error = 'Poné un precio mayor a cero'; return }
+  a.guardando = true; a.error = ''
+  try {
+    await axios.put(`/api/productos/${item.producto_id}`, { precio })
+    const p = porId.value.get(item.producto_id)
+    if (p) p.precio = precio
+    item.precio = precio
+    item.precio_lista = precio
+    delete arreglos.value[item.producto_id]
+    enfocarBusqueda()
+  } catch (e) {
+    a.error = e.response?.data?.error || 'No se pudo guardar el precio'
+  } finally { a.guardando = false }
+}
+async function guardarStock(item) {
+  const a = arreglo(item)
+  const stock = Math.round(Number(a.stock))
+  if (!(stock >= 0)) { a.error = 'Poné cuántas hay'; return }
+  a.guardando = true; a.error = ''
+  try {
+    await axios.put(`/api/productos/${item.producto_id}/ajuste-stock`, { stock_nuevo: stock, observacion: 'Cargado desde la caja' })
+    const p = porId.value.get(item.producto_id)
+    if (p) p.stock = stock
+    delete arreglos.value[item.producto_id]
+    if (stock < item.cantidad) arreglo(item).error = `Quedó en ${stock}: bajá la cantidad o cargá más.`
+    else enfocarBusqueda()
+  } catch (e) {
+    a.error = e.response?.data?.error || 'No se pudo cargar el stock'
+  } finally { a.guardando = false }
+}
+
+// ── Lector y búsqueda ───────────────────────────────────────────────────────
+const busqueda         = ref('')
+const cantidadEntrada  = ref(1)
+const resaltado        = ref(0)
+const usoFlechas       = ref(false)
+const buscadorConFoco  = ref(false)
+const aviso            = ref(null)
+const altaCatalogo     = ref(null)
+const busquedaRef      = ref(null)
+const cantidadRef      = ref(null)
+const descuentoRef     = ref(null)
+const altaPrecioRef    = ref(null)
+const tablaRef         = ref(null)
+let timerEscaneo = null
+let timerAviso   = null
+
+const cantidadActual = () => Math.max(1, Math.round(Number(cantidadEntrada.value) || 1))
+
+// "3*7790895000997" o "3x coca" → 3 unidades
+function parsearEntrada(txt) {
+  const t = String(txt || '').trim()
+  const m = t.match(/^(\d{1,3})\s*[*xX]\s*(.+)$/)
+  if (m && parseInt(m[1]) > 0) return { cant: parseInt(m[1]), texto: m[2].trim() }
+  return { cant: null, texto: t }
+}
+const textoBuscado = computed(() => parsearEntrada(busqueda.value).texto.replace(/\*/g, '').trim())
+
+function buscarExacto(codigo) {
+  return productos.value.find(p => p.codigo === codigo || p.codigo_barras === codigo)
+}
+
+const sugerencias = computed(() => {
+  const texto = textoBuscado.value
+  const q = normalizar(texto)
+  if (q.length < 2) return []
+  const palabras = q.split(/\s+/).filter(Boolean)
+  const exactos = [], empiezan = [], resto = []
+  for (const { p, texto: t } of indice.value) {
+    if (!palabras.every(w => t.includes(w))) continue
+    if (p.codigo === texto || p.codigo_barras === texto) exactos.push(p)
+    else if (normalizar(p.nombre).startsWith(palabras[0])) empiezan.push(p)
+    else resto.push(p)
+  }
+  return [...exactos, ...empiezan, ...resto].slice(0, 8)
+})
+const mostrarSugerencias = computed(() => buscadorConFoco.value && sugerencias.value.length > 0 && !altaCatalogo.value)
+
+function mostrarAviso(texto, tipo = 'error') {
+  clearTimeout(timerAviso)
+  aviso.value = { texto, tipo }
+  timerAviso = setTimeout(() => { aviso.value = null }, 4500)
+}
+
+function alEscribir() {
+  resaltado.value = 0
+  usoFlechas.value = false
+  aviso.value = null
+  clearTimeout(timerEscaneo)
+  // Lectores que no mandan Enter: si es un código completo de un producto cargado, entra solo
+  const texto = textoBuscado.value
+  if (/^\d{8,14}$/.test(texto)) {
+    timerEscaneo = setTimeout(() => { if (buscarExacto(textoBuscado.value)) confirmarEntrada() }, 300)
+  }
+}
+
+function teclaBusqueda(e) {
+  if (e.key === 'ArrowDown' && sugerencias.value.length) {
+    e.preventDefault(); usoFlechas.value = true
+    resaltado.value = (resaltado.value + 1) % sugerencias.value.length
+  } else if (e.key === 'ArrowUp' && sugerencias.value.length) {
+    e.preventDefault(); usoFlechas.value = true
+    resaltado.value = (resaltado.value - 1 + sugerencias.value.length) % sugerencias.value.length
+  } else if (e.key === 'Enter') {
+    e.preventDefault()
+    confirmarEntrada()
+  } else if (e.key === 'Escape') {
+    busqueda.value = ''
+  }
+}
+
+function limpiarEntrada() {
+  busqueda.value = ''
+  resaltado.value = 0
+  usoFlechas.value = false
+}
+
+function elegirSugerencia(p) {
+  const { cant } = parsearEntrada(busqueda.value)
+  agregarAlCarrito(p, cant || cantidadActual())
+  limpiarEntrada()
+  enfocarBusqueda()
+}
+
+async function confirmarEntrada() {
+  clearTimeout(timerEscaneo)
+  const { cant } = parsearEntrada(busqueda.value)
+  const cantidad = cant || cantidadActual()
+  const codigo = textoBuscado.value
+  if (!codigo) return
+  const esCodigo = /^\d{4,}$/.test(codigo)
+
+  // 1) Código exacto de un producto cargado · 2) lo elegido en la lista (o el primero, si escribió un nombre)
+  let prod = buscarExacto(codigo)
+  if (!prod && sugerencias.value.length && (!esCodigo || usoFlechas.value)) prod = sugerencias.value[resaltado.value] || sugerencias.value[0]
+  if (prod) { agregarAlCarrito(prod, cantidad); limpiarEntrada(); return }
+
+  // 3) Puede estar cargado con otro formato de código: se pregunta al servidor
+  try {
+    const { data } = await axios.get(`/api/productos/barcode/${encodeURIComponent(codigo)}`)
+    if (!porId.value.has(data.id)) productos.value.push(data)
+    agregarAlCarrito(data, cantidad); limpiarEntrada(); return
+  } catch { /* no es un producto del minimarket */ }
+
+  // 4) ¿Está en el catálogo de códigos de barras?
+  if (esCodigo) {
     try {
       const { data } = await axios.get(`/api/catalogo/ean/${codigo}`)
+      if (data.producto && !data.producto.activo) {
+        pitido(false); mostrarAviso(`«${data.producto.nombre}» está dado de baja. Se reactiva desde Productos.`); limpiarEntrada(); return
+      }
       if (data.catalogo && !data.producto) {
-        altaCatalogo.value = { ...data.catalogo, precio: data.catalogo.precio_sugerido || null, stock: 1, error: '', guardando: false }
-        barcodeRaw.value = ''
+        pitido(false)
+        altaCatalogo.value = { ...data.catalogo, precio: data.catalogo.precio_sugerido || null, stock: Math.max(cantidad, 1), cantidad, error: '', guardando: false }
+        limpiarEntrada()
+        if (esAdmin) nextTick(() => { altaPrecioRef.value?.focus(); altaPrecioRef.value?.select() })
         return
       }
     } catch { /* tampoco está en el catálogo */ }
-    barcodeError.value = `Código "${codigo}" no encontrado`
-    setTimeout(() => { barcodeError.value = '' }, 3000)
   }
+
+  pitido(false)
+  mostrarAviso(esCodigo
+    ? `No encontramos el código ${codigo}. Probá buscarlo por el nombre.`
+    : `No hay productos con «${codigo}».`)
+  busquedaRef.value?.select()
 }
 
-// Alta rápida desde el catálogo (solo admin) y directo a la venta
-const altaCatalogo  = ref(null)
-const esAdminVentas = localStorage.getItem('ceketo_rol') === 'admin'
 async function darDeAltaYAgregar() {
   const a = altaCatalogo.value
-  if (!a) return
+  if (!a || a.guardando) return
   a.guardando = true; a.error = ''
   try {
     const { data } = await axios.post('/api/catalogo/alta', { ean: a.ean, precio: a.precio, stock: a.stock })
-    await cargarProductos()
-    agregarAlCarrito(data, 1)
+    productos.value.push(data)
+    agregarAlCarrito(data, a.cantidad || 1)
     altaCatalogo.value = null
-    barcodeInput.value?.focus()
+    enfocarBusqueda()
   } catch (e) {
     a.error = e.response?.data?.error || 'No se pudo dar de alta'
     a.guardando = false
   }
 }
-
-function agregarDesdeBarcode() {
-  if (!productoEscaneado.value || !cantidadBarcode.value) return
-  agregarAlCarrito(productoEscaneado.value, cantidadBarcode.value)
-  productoEscaneado.value = null
-  cantidadBarcode.value   = 1
-  barcodeInput.value?.focus()
+function cerrarAlta() {
+  altaCatalogo.value = null
+  enfocarBusqueda()
 }
 
-function agregarDesdeSelector() {
-  if (!selectedId.value) return
-  const prod = productos.value.find(p => p.id === selectedId.value)
-  if (!prod) return
-  agregarAlCarrito(prod, cantidadVenta.value)
-  selectedId.value   = ''
-  cantidadVenta.value = 1
+function enfocarBusqueda() {
+  nextTick(() => busquedaRef.value?.focus())
 }
 
-function agregarAlCarrito(prod, cant) {
-  const existente = carrito.value.find(i => i.producto_id === prod.id)
-  if (existente) {
-    existente.cantidad += cant
-  } else {
-    carrito.value.push({
-      producto_id: prod.id,
-      nombre:      prod.nombre,
-      codigo:      prod.codigo,
-      precio:      parseFloat(prod.precio),
-      cantidad:    cant,
-      categoria:   prod.categoria?.nombre || 'Otros',
-    })
-  }
-}
-
-// Normaliza un teléfono cargado por el cliente a formato internacional para el link de WhatsApp.
-// Mejor esfuerzo: agrega 54 9 (Argentina). El número original igual queda visible.
-function normalizarTel(tel) {
-  let d = String(tel || '').replace(/\D/g, '')   // solo dígitos
-  if (!d) return ''
-  d = d.replace(/^0+/, '')                        // saca 0 inicial (0385 → 385)
-  if (d.startsWith('54')) return d.startsWith('549') ? d : '549' + d.slice(2)
-  return '549' + d                                // número local → 54 9 ...
-}
-function waLink(tel) {
-  const n = normalizarTel(tel)
-  return n ? `https://wa.me/${n}` : '#'
-}
-
-async function cargarPedidosPendientes() {
+// Pitido corto al escanear (y uno grave si no se encontró): el cajero no tiene que mirar la pantalla
+const sonido = ref(leer('mm_caja_prefs', {}).sonido ?? true)
+const autoImprimir = ref(leer('mm_caja_prefs', {}).autoImprimir ?? false)
+watch([sonido, autoImprimir], () => guardar('mm_caja_prefs', { sonido: sonido.value, autoImprimir: autoImprimir.value }))
+let audio = null
+function pitido(ok) {
+  if (!sonido.value) return
   try {
-    const token = localStorage.getItem('ceketo_token')
-    const { data } = await axios.get('/api/pedidos?estado=pendiente', {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    pedidosWeb.value = data
-  } catch { pedidosWeb.value = [] }
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)()
+    const o = audio.createOscillator(), g = audio.createGain()
+    o.type = ok ? 'sine' : 'square'
+    o.frequency.value = ok ? 1250 : 220
+    g.gain.value = ok ? 0.05 : 0.04
+    o.connect(g); g.connect(audio.destination)
+    o.start(); o.stop(audio.currentTime + (ok ? 0.07 : 0.25))
+  } catch { /* sin audio */ }
 }
 
-// Llegó el WhatsApp del cliente → el pedido pasa a "Pedidos online pendientes"
-async function marcarWhatsApp(p) {
-  confirmandoWa.value = p.id
-  try {
-    const token = localStorage.getItem('ceketo_token')
-    await axios.patch(`/api/pedidos/${p.id}/whatsapp`, {}, { headers: { Authorization: `Bearer ${token}` } })
-    p.whatsapp_recibido = true
-  } catch (err) {
-    alert(err.response?.data?.error || 'No se pudo marcar el pedido')
-  } finally { confirmandoWa.value = null }
-}
+// ── Ventas en espera ────────────────────────────────────────────────────────
+const enEspera  = ref(leer('mm_ventas_espera', []))
+const verEspera = ref(false)
+watch(enEspera, v => guardar('mm_ventas_espera', v), { deep: true })
 
-// "02/10"
-const fechaCorta = ymd => ymd ? ymd.split('-').reverse().slice(0, 2).join('/') : ''
-
-function abrirSena(p) {
-  senaForm.value = {
-    pedido: p,
-    monto: parseFloat(p.sena_monto) || Math.ceil(parseFloat(p.total) / 2),
-    metodo: ['transferencia', 'efectivo'].includes(p.metodo_pago) ? p.metodo_pago : '',
-    guardando: false,
-    error: '',
-  }
-}
-
-// Llegó la seña de un encargo: queda registrada como venta de hoy y el pedido pasa a pendientes
-async function registrarSena() {
-  const f = senaForm.value
-  if (!f) return
-  f.guardando = true
-  f.error = ''
-  try {
-    const token = localStorage.getItem('ceketo_token')
-    const { data } = await axios.post(`/api/pedidos/${f.pedido.id}/sena`,
-      { monto: f.monto, metodo: f.metodo },
-      { headers: { Authorization: `Bearer ${token}` } })
-    Object.assign(f.pedido, { sena_monto: f.monto, sena_venta_id: data.venta_id, whatsapp_recibido: true })
-    // Comprobante de la seña para imprimir
-    ultimaVenta.value = {
-      id:          data.venta_id,
-      items:       [{ nombre: `Sena encargo #${f.pedido.id}`, categoria: `Entrega ${fechaCorta(f.pedido.fecha_entrega)}`, precio: Number(f.monto), cantidad: 1 }],
-      total:       Number(f.monto),
-      descuento:   0,
-      costo_envio: 0,
-      metodo_pago: f.metodo,
-      fecha:       new Date(),
-      cliente:     { nombre: f.pedido.nombre, telefono: f.pedido.telefono, tipo_entrega: f.pedido.tipo_entrega,
-                     direccion: f.pedido.direccion, localidad: f.pedido.localidad },
-    }
-    ventaOk.value = `✓ Seña del encargo #${f.pedido.id} registrada (venta #${data.venta_id})`
-    setTimeout(() => { ventaOk.value = '' }, 6000)
-    senaForm.value = null
-    cargarHistorial()
-  } catch (err) {
-    f.error = err.response?.data?.error || 'No se pudo registrar la seña'
-  } finally { f.guardando = false }
-}
-
-// "hoy 14:32", "ayer 21:10" o "sáb 26/09 21:10"
-function cuandoPedido(fecha) {
-  const tz = 'America/Argentina/Buenos_Aires'
-  const dia = d => d.toLocaleDateString('en-CA', { timeZone: tz })
-  const f = new Date(fecha)
-  const hoy = new Date()
-  const ayer = new Date(hoy.getTime() - 24 * 60 * 60 * 1000)
-  if (dia(f) === dia(hoy)) return `hoy ${formatHora(f)}`
-  if (dia(f) === dia(ayer)) return `ayer ${formatHora(f)}`
-  return `${f.toLocaleDateString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: tz })} ${formatHora(f)}`
-}
-
-function cargarPedidoEnPOS(p) {
-  carrito.value = (p.items || []).map(it => ({
-    producto_id: it.producto_id,
-    nombre:      it.producto?.nombre || 'Producto',
-    codigo:      it.producto?.codigo || '',
-    precio:      parseFloat(it.precio_unit),
-    cantidad:    it.cantidad,
-    categoria:   it.producto?.categoria?.nombre || 'Otros',
-  }))
-  pedidoActivo.value = p
-  tipoVenta.value    = 'online'
-  ventaErr.value     = ''
-  ventaOk.value      = ''
-  window.scrollTo({ top: 0, behavior: 'smooth' })
-}
-
-function cancelarCargaPedido() {
-  pedidoActivo.value = null
-  carrito.value = []
-  tipoVenta.value = 'local'
-}
-
-async function rechazarPedido() {
-  if (!pedidoARechazar.value) return
-  rechazando.value = true
-  try {
-    const token = localStorage.getItem('ceketo_token')
-    await axios.patch(`/api/pedidos/${pedidoARechazar.value.id}/estado`,
-      { estado: 'cancelado' },
-      { headers: { Authorization: `Bearer ${token}` } })
-    if (pedidoActivo.value?.id === pedidoARechazar.value.id) cancelarCargaPedido()
-    pedidoARechazar.value = null
-    await cargarPedidosPendientes()
-  } catch (err) {
-    alert(err.response?.data?.error || 'Error al rechazar el pedido')
-  } finally { rechazando.value = false }
-}
-
-function abrirModalPago() {
+function ponerEnEspera() {
   if (!carrito.value.length) return
+  enEspera.value.push({ id: Date.now(), hora: new Date().toISOString(), items: carrito.value, descuento: descuentoPct.value, total: totalFinal.value })
+  carrito.value = []
+  descuentoPct.value = 0
+  ultimoAgregado.value = null
+  confirmarVaciar.value = false
+  mostrarAviso('La venta quedó en espera. La retomás desde «En espera», arriba.', 'info')
+  enfocarBusqueda()
+}
+function retomar(e) {
+  if (carrito.value.length) ponerEnEspera()   // la que estaba en pantalla pasa a espera
+  enEspera.value = enEspera.value.filter(x => x.id !== e.id)
+  carrito.value = e.items
+  descuentoPct.value = e.descuento || 0
+  verEspera.value = false
+  enfocarBusqueda()
+}
+function descartarEspera(e) {
+  enEspera.value = enEspera.value.filter(x => x.id !== e.id)
+}
+
+// ── Cobro ───────────────────────────────────────────────────────────────────
+const modalCobro             = ref(false)
+const metodoPagoSeleccionado = ref('')
+const pagoDoble              = ref(false)
+const metodoPago2            = ref('')
+const montoPago2             = ref('')
+const dineroRecibido         = ref(null)
+const fechaVenta             = ref(hoy())
+const clientesCta            = ref([])
+const cuentaSeleccionada     = ref('')
+const enviandoVenta          = ref(false)
+const ventaErr               = ref('')
+const ventaOk                = ref(null)
+const ultimaVenta            = ref(null)
+const cobroRef               = ref(null)
+const recibidoRef            = ref(null)
+const confirmarRef           = ref(null)
+let primerMetodoRef = null
+
+const usaCuentaCorriente = computed(() =>
+  metodoPagoSeleccionado.value === 'cuenta_corriente' || (pagoDoble.value && metodoPago2.value === 'cuenta_corriente'))
+const vuelto = computed(() => redondear((Number(dineroRecibido.value) || 0) - totalFinal.value))
+
+// Montos redondos para el efectivo: justo, al próximo $500, $1.000, $5.000, $10.000 y $20.000
+const billetes = computed(() => {
+  const t = totalFinal.value
+  if (!(t > 0)) return []
+  const set = new Set([t])
+  for (const paso of [500, 1000, 5000, 10000, 20000]) set.add(Math.ceil(t / paso) * paso)
+  return [...set].filter(x => x >= t).sort((a, b) => a - b).slice(0, 5)
+})
+
+const puedeConfirmar = computed(() => {
+  if (!metodoPagoSeleccionado.value || enviandoVenta.value) return false
+  if (usaCuentaCorriente.value && !cuentaSeleccionada.value) return false
+  if (pagoDoble.value && (!metodoPago2.value || !(montoPago2.value > 0) || montoPago2.value >= totalFinal.value)) return false
+  if (metodoPagoSeleccionado.value === 'efectivo' && !pagoDoble.value && dineroRecibido.value && vuelto.value < 0) return false
+  return true
+})
+
+function abrirCobro() {
+  if (!puedeCobrar.value) {
+    if (carrito.value.length && hayProblemas.value) mostrarAviso('Hay productos sin precio o sin stock suficiente: resolvelos para poder cobrar.')
+    return
+  }
+  normalizarDescuento()
+  carrito.value.forEach(normalizarCantidad)
   metodoPagoSeleccionado.value = ''
   pagoDoble.value   = false
   metodoPago2.value = ''
   montoPago2.value  = ''
-  descuentoPct.value = 0
-  costoEnvio.value   = 0
   dineroRecibido.value = null
-  fechaVenta.value   = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+  fechaVenta.value = hoy()
   cuentaSeleccionada.value = ''
-  // Si viene de un pedido online, pre-seleccionamos la forma de pago que eligió el cliente (editable)
-  if (pedidoActivo.value && ['efectivo', 'transferencia'].includes(pedidoActivo.value.metodo_pago)) {
-    metodoPagoSeleccionado.value = pedidoActivo.value.metodo_pago
-  }
-  modalPago.value = true
+  ventaErr.value = ''
+  modalCobro.value = true
+  nextTick(() => (primerMetodoRef || cobroRef.value)?.focus())
+}
+function cerrarCobro() {
+  if (enviandoVenta.value) return
+  modalCobro.value = false
+  enfocarBusqueda()
+}
+function elegirMetodo(v) {
+  metodoPagoSeleccionado.value = v
+  if (metodoPago2.value === v) metodoPago2.value = ''
+  nextTick(() => {
+    if (v === 'efectivo' && !pagoDoble.value) recibidoRef.value?.focus()
+    else if (v !== 'cuenta_corriente') confirmarRef.value?.focus()
+  })
+}
+function alternarPagoDoble() {
+  pagoDoble.value = !pagoDoble.value
+  metodoPago2.value = ''
+  montoPago2.value = ''
 }
 
 async function confirmarVenta() {
-  if (!carrito.value.length || !metodoPagoSeleccionado.value) return
+  if (!puedeConfirmar.value) return
   enviandoVenta.value = true
-  ventaOk.value  = ''
   ventaErr.value = ''
+  const items = carrito.value.map(i => ({ ...i, precio: Number(i.precio) }))
+  const recibido = metodoPagoSeleccionado.value === 'efectivo' && !pagoDoble.value ? Number(dineroRecibido.value) || 0 : 0
   try {
-    const token = localStorage.getItem('ceketo_token')
     const { data } = await axios.post('/api/ventas', {
-      tipo:          tipoVenta.value,
-      metodo_pago:   metodoPagoSeleccionado.value,
-      metodo_pago2:  pagoDoble.value ? metodoPago2.value : undefined,
-      monto_pago2:   pagoDoble.value ? montoPago2.value : undefined,
-      descuento:     descuentoPct.value || 0,
-      costo_envio:   costoEnvio.value || 0,
-      fecha:         fechaVenta.value !== hoyISO ? fechaVenta.value : undefined,
-      cuenta_id:     usaCuentaCorriente.value ? (cuentaSeleccionada.value || undefined) : undefined,
-      sena_aplicada: senaAplicada.value || undefined,
-      nota:          senaAplicada.value ? `Entrega encargo #${pedidoActivo.value.id} (seña en venta #${pedidoActivo.value.sena_venta_id})` : undefined,
-      items: carrito.value.map(i => ({
-        producto_id: i.producto_id,
-        cantidad:    i.cantidad,
-        precio_unit: i.precio,
-      })),
-    }, { headers: { Authorization: `Bearer ${token}` } })
+      tipo:         'local',
+      metodo_pago:  metodoPagoSeleccionado.value,
+      metodo_pago2: pagoDoble.value ? metodoPago2.value : undefined,
+      monto_pago2:  pagoDoble.value ? montoPago2.value : undefined,
+      descuento:    descuentoNum.value,
+      fecha:        fechaVenta.value !== hoy() ? fechaVenta.value : undefined,
+      cuenta_id:    usaCuentaCorriente.value ? (cuentaSeleccionada.value || undefined) : undefined,
+      items:        items.map(i => ({ producto_id: i.producto_id, cantidad: i.cantidad, precio_unit: i.precio })),
+    })
     ultimaVenta.value = {
-      id:          data.venta_id,
-      items:       [...carrito.value],
-      total:       data.total,
-      descuento:   descuentoPct.value,
-      costo_envio: costoEnvio.value || 0,
-      sena_aplicada: senaAplicada.value,
+      id: data.venta_id, fecha: new Date(), items,
+      subtotal: subtotal.value, descuento: descuentoNum.value, total: data.total,
       metodo_pago: metodoPagoSeleccionado.value,
-      fecha:       new Date(),
-      // Datos del cliente (solo si la venta viene de un pedido online) → van en el ticket
-      cliente:     pedidoActivo.value ? {
-        nombre:       pedidoActivo.value.nombre,
-        telefono:     pedidoActivo.value.telefono,
-        tipo_entrega: pedidoActivo.value.tipo_entrega,
-        direccion:    pedidoActivo.value.direccion,
-        localidad:    pedidoActivo.value.localidad,
-      } : null,
+      metodo_pago2: pagoDoble.value ? metodoPago2.value : null,
+      monto_pago2: pagoDoble.value ? Number(montoPago2.value) : null,
+      recibido, vuelto: recibido ? redondear(recibido - data.total) : 0,
     }
-    modalPago.value = false
-    ventaOk.value = `✓ Venta #${data.venta_id} registrada — Total $${data.total.toLocaleString('es-AR')}`
+    ventaOk.value = { id: data.venta_id, total: data.total, metodo: metodoPagoSeleccionado.value, vuelto: ultimaVenta.value.vuelto }
+    modalCobro.value = false
     carrito.value = []
-    // Si veníamos de un pedido online, lo marcamos como facturado y lo sacamos de pendientes
-    if (pedidoActivo.value) {
-      try {
-        await axios.patch(`/api/pedidos/${pedidoActivo.value.id}/estado`,
-          { estado: 'en_preparacion', venta_id: data.venta_id },
-          { headers: { Authorization: `Bearer ${token}` } })
-      } catch { /* la venta ya se registró; el pedido se puede gestionar desde Pedidos */ }
-      pedidoActivo.value = null
-      tipoVenta.value = 'local'
-      cargarPedidosPendientes()
-    }
-    cargarHistorial()
+    descuentoPct.value = 0
+    ultimoAgregado.value = null
+    arreglos.value = {}
+    if (autoImprimir.value && impresoraConectada.value) imprimirTicket()
+    enfocarBusqueda()
     cargarProductos()
-    setTimeout(() => { ventaOk.value = '' }, 6000)
+    cargarHistorial()
   } catch (err) {
-    ventaErr.value = err.response?.data?.error || 'Error al registrar venta'
-    setTimeout(() => { ventaErr.value = '' }, 5000)
+    ventaErr.value = err.response?.data?.error || 'No se pudo registrar la venta. Probá de nuevo.'
+    cargarProductos()   // si fue por stock, la línea muestra el problema
   } finally {
     enviandoVenta.value = false
   }
 }
+
+// ── Teclado ─────────────────────────────────────────────────────────────────
+const esEditable = t => !!t?.closest?.('input, textarea, select, [contenteditable="true"]')
+const ventaDetalle    = ref(null)
+const modalEditarPago = ref(false)
+const ventaAAnular    = ref(null)
+const hayOtroModal = computed(() => !!(ventaDetalle.value || modalEditarPago.value || ventaAAnular.value))
+
+function teclaGlobal(e) {
+  if (modalCobro.value) {
+    if (e.key === 'Escape') { e.preventDefault(); cerrarCobro() }
+    else if (e.key === 'F9') { e.preventDefault(); confirmarVenta() }
+    else if (/^[1-6]$/.test(e.key) && !esEditable(e.target)) { e.preventDefault(); elegirMetodo(metodosPago[Number(e.key) - 1].value) }
+    return
+  }
+  if (hayOtroModal.value) {
+    if (e.key === 'Escape') {
+      if (ventaAAnular.value) ventaAAnular.value = null
+      else if (modalEditarPago.value) modalEditarPago.value = false
+      else ventaDetalle.value = null
+    }
+    return
+  }
+  switch (e.key) {
+    case 'F2': e.preventDefault(); enfocarBusqueda(); return
+    case 'F4': e.preventDefault(); cantidadRef.value?.focus(); return
+    case 'F6': e.preventDefault(); descuentoRef.value?.focus(); return
+    case 'F8': e.preventDefault(); ponerEnEspera(); return
+    case 'F9': e.preventDefault(); abrirCobro(); return
+    case 'Escape':
+      verEspera.value = false; confirmarVaciar.value = false
+      if (altaCatalogo.value) cerrarAlta()
+      return
+  }
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); abrirCobro(); return }
+  // Una tecla suelta fuera de un campo (por ejemplo el lector, después de tocar un botón) va al buscador
+  if (!esEditable(e.target) && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ') {
+    e.preventDefault()
+    busqueda.value += e.key
+    busquedaRef.value?.focus()
+    alEscribir()
+  }
+}
+
+function alVolver() {
+  if (document.visibilityState === 'visible' && Date.now() - ultimaCarga > 60_000) cargarProductos()
+}
+
+// ── Impresora y tickets ─────────────────────────────────────────────────────
+const impresoraConectada = ref(false)
+const impresoraError     = ref('')
 
 async function conectar() {
   impresoraError.value = ''
@@ -1365,360 +1187,120 @@ async function conectar() {
   }
 }
 
-async function imprimirTicket() {
-  const v = ultimaVenta.value
-  if (!v) return
+async function imprimir(v) {
   try {
-    await imprimirTicketESCPOS({
-      id:          v.id,
-      items:       v.items,
-      total:       v.total,
-      descuento:   v.descuento,
-      sena_aplicada: v.sena_aplicada,
-      metodo_pago: v.metodo_pago,
-      fecha:       v.fecha,
-      cliente:     v.cliente,
-    })
+    await imprimirTicketESCPOS(v)
     impresoraConectada.value = true
   } catch (e) {
-    impresoraError.value = e.message
-    imprimirTicketFallback(v)
+    if (impresoraConectada.value) impresoraError.value = e.message
+    imprimirEnNavegador(v)
   }
 }
+const imprimirTicket = () => ultimaVenta.value && imprimir(ultimaVenta.value)
 
-async function imprimirTicketHistorial(v) {
-  try {
-    await imprimirTicketESCPOS({
-      id:          v.id,
-      items:       v.items?.map(i => ({
-        nombre:     i.producto?.nombre,
-        categoria:  i.producto?.categoria?.nombre || 'Otros',
-        precio_unit: i.precio_unit,
-        cantidad:   i.cantidad,
-        subtotal:   i.subtotal,
-      })),
-      total:       v.total,
-      descuento:   v.descuento || 0,
-      sena_aplicada: parseFloat(v.sena_aplicada) || 0,
-      metodo_pago: v.metodo_pago,
-      fecha:       v.fecha,
-    })
-    impresoraConectada.value = true
-  } catch (e) {
-    impresoraError.value = e.message
-    imprimirTicketFallbackHistorial(v)
-  }
+const subtotalDe = v => redondear((v.items || []).reduce((a, i) => a + (parseFloat(i.subtotal) || 0), 0))
+function imprimirVentaHistorial(v) {
+  imprimir({
+    id: v.id, fecha: v.fecha,
+    items: (v.items || []).map(i => ({ nombre: i.producto?.nombre || '—', cantidad: i.cantidad, precio: parseFloat(i.precio_unit) })),
+    subtotal: subtotalDe(v), descuento: parseFloat(v.descuento) || 0, total: parseFloat(v.total),
+    metodo_pago: v.metodo_pago, metodo_pago2: v.metodo_pago2, monto_pago2: v.monto_pago2 ? parseFloat(v.monto_pago2) : null,
+  })
 }
 
-function itemsAgrupados(items) {
-  const grupos = {}
-  for (const item of (items || [])) {
-    const cat = item.producto?.categoria?.nombre || 'Otros'
-    if (!grupos[cat]) grupos[cat] = []
-    grupos[cat].push(item)
-  }
-  return grupos
-}
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 
-function abrirDetalleVenta(v) {
-  ventaDetalle.value = v
-}
-
-function confirmarAnulacion(v) {
-  ventaAAnular.value = v
-}
-
-function abrirEditarPago(v) {
-  editPago.value = {
-    metodo_pago:  v.metodo_pago  || '',
-    metodo_pago2: v.metodo_pago2 || '',
-    monto_pago2:  v.monto_pago2  ? parseFloat(v.monto_pago2) : '',
-    cuenta_id: '',
-    error: '',
-    guardando: false,
-  }
-  modalEditarPago.value = true
-}
-
-async function guardarEditarPago() {
-  if (!editPago.value.metodo_pago || !ventaDetalle.value) return
-  editPago.value.error = ''
-  editPago.value.guardando = true
-  try {
-    const token = localStorage.getItem('ceketo_token')
-    await axios.patch(`/api/ventas/${ventaDetalle.value.id}`, {
-      metodo_pago:  editPago.value.metodo_pago,
-      metodo_pago2: editPago.value.metodo_pago2 || undefined,
-      monto_pago2:  editPago.value.monto_pago2  || undefined,
-      cuenta_id:    editPago.value.cuenta_id    || undefined,
-    }, { headers: { Authorization: `Bearer ${token}` } })
-    // Actualizar venta en el historial localmente
-    const idx = historialVentas.value.findIndex(v => v.id === ventaDetalle.value.id)
-    if (idx !== -1) {
-      historialVentas.value[idx].metodo_pago  = editPago.value.metodo_pago
-      historialVentas.value[idx].metodo_pago2 = editPago.value.metodo_pago2 || null
-      historialVentas.value[idx].monto_pago2  = editPago.value.monto_pago2  || null
-    }
-    ventaDetalle.value.metodo_pago  = editPago.value.metodo_pago
-    ventaDetalle.value.metodo_pago2 = editPago.value.metodo_pago2 || null
-    ventaDetalle.value.monto_pago2  = editPago.value.monto_pago2  || null
-    modalEditarPago.value = false
-  } catch (err) {
-    editPago.value.error = err.response?.data?.error || 'Error al actualizar'
-  } finally { editPago.value.guardando = false }
-}
-
-async function anularVenta() {
-  if (!ventaAAnular.value) return
-  anulando.value = true
-  try {
-    const token = localStorage.getItem('ceketo_token')
-    await axios.delete(`/api/ventas/${ventaAAnular.value.id}`, {
-      headers: { Authorization: `Bearer ${token}` }
-    })
-    ventaAAnular.value = null
-    await cargarHistorial()
-    await cargarProductos()
-    ventaOk.value = '✓ Venta anulada y stock revertido'
-    setTimeout(() => { ventaOk.value = '' }, 5000)
-  } catch (err) {
-    ventaErr.value = err.response?.data?.error || 'Error al anular la venta'
-    setTimeout(() => { ventaErr.value = '' }, 5000)
-  } finally {
-    anulando.value = false
-  }
-}
-
-function imprimirTicketFallbackHistorial(v) {
-  const metodoLabel = metodosPago.find(m => m.value === v.metodo_pago)?.label || v.metodo_pago || '—'
-  const clienteHtml = '' // las ventas del historial no guardan datos de cliente
-  const fecha = new Date(v.fecha).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit' })
-  const hora  = new Date(v.fecha).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })
-
-  const grupos = itemsAgrupados(v.items)
-  let itemsHtml = ''
-  for (const [cat, items] of Object.entries(grupos)) {
-    itemsHtml += `<tr><td colspan="2" class="cat">${cat.toUpperCase()}</td></tr>`
-    for (const item of items) {
-      const subtotal = parseFloat(item.subtotal)
-      itemsHtml += `
-        <tr>
-          <td class="prod-nombre">${item.producto?.nombre || '—'}</td>
-          <td class="prod-precio">$${subtotal.toLocaleString('es-AR')}</td>
-        </tr>
-        <tr>
-          <td class="prod-detalle">${item.cantidad}x $${parseFloat(item.precio_unit).toLocaleString('es-AR')}</td>
-          <td></td>
-        </tr>`
-    }
-  }
-
-  const descuentoHtml = v.descuento > 0 ? `
-    <tr class="descuento-row">
-      <td>Descuento (${v.descuento}%)</td>
-      <td>aplicado</td>
-    </tr>` : ''
-
-  const envioHtml = parseFloat(v.costo_envio) > 0 ? `
-    <tr class="descuento-row">
-      <td>Envio</td>
-      <td style="text-align:right">+ $${parseFloat(v.costo_envio).toLocaleString('es-AR')}</td>
-    </tr>` : ''
-
-  const senaHtml = parseFloat(v.sena_aplicada) > 0 ? `
-    <tr class="descuento-row">
-      <td>Sena cobrada</td>
-      <td style="text-align:right">- $${parseFloat(v.sena_aplicada).toLocaleString('es-AR')}</td>
-    </tr>` : ''
-
-  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
-<style>
-  * { margin:0; padding:0; box-sizing:border-box; }
-  body { font-family:'Courier New',monospace; font-size:10px; width:48mm; padding:2mm 1mm; color:#000; }
-  .header { text-align:center; margin-bottom:6px; }
-  .header .nombre { font-size:16px; font-weight:bold; letter-spacing:1px; }
-  .header .dir { font-size:10px; margin-top:2px; }
-  .divider { border-top:1px dashed #000; margin:5px 0; }
-  .info { font-size:10px; margin-bottom:2px; }
-  .info span { font-weight:bold; }
-  table { width:100%; border-collapse:collapse; margin-top:4px; }
-  td { padding:1px 0; vertical-align:top; }
-  .cat { font-weight:bold; font-size:10px; padding-top:6px; padding-bottom:2px; text-decoration:underline; }
-  .prod-nombre { font-size:10px; width:65%; }
-  .prod-precio { text-align:right; font-size:10px; font-weight:bold; }
-  .prod-detalle { font-size:9px; color:#444; padding-left:4px; }
-  .descuento-row td { font-size:10px; }
-  .descuento-row td:last-child { text-align:right; }
-  .total-row td { font-size:13px; font-weight:bold; padding-top:4px; }
-  .total-row td:last-child { text-align:right; }
-  .footer { text-align:center; font-size:10px; margin-top:8px; }
-  @media print { body { width:48mm; } @page { margin:0; size:58mm auto; } }
+// Ticket para impresoras comunes (sin la térmica conectada): el diálogo de impresión del navegador
+function imprimirEnNavegador(v) {
+  const f = new Date(v.fecha)
+  const fecha = f.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: TZ })
+  const hora  = f.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: TZ })
+  const filas = (v.items || []).map(i => `
+    <tr><td colspan="2" class="nom">${esc(i.nombre)}</td></tr>
+    <tr><td class="det">${i.cantidad} x ${pesos(i.precio)}</td><td class="der">${pesos(i.precio * i.cantidad)}</td></tr>`).join('')
+  const pago = esc(metodoLabel(v.metodo_pago)) + (v.metodo_pago2 ? ` + ${esc(metodoLabel(v.metodo_pago2))} (${pesos(v.monto_pago2)})` : '')
+  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Ticket ${v.id}</title><style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:'Courier New',monospace;font-size:10px;width:48mm;padding:2mm 1mm;color:#000}
+  .c{text-align:center} .t{font-size:14px;font-weight:bold} .s{border-top:1px dashed #000;margin:5px 0}
+  table{width:100%;border-collapse:collapse} td{padding:1px 0;vertical-align:top}
+  .nom{padding-top:3px} .det{padding-left:4px;color:#333} .der{text-align:right}
+  .tot td{font-size:13px;font-weight:bold;padding-top:3px}
+  @media print{@page{margin:0;size:58mm auto}}
 </style></head><body>
-  <div class="header">
-    <div class="nombre">Minimarket Parque de Príncipes</div>
-    <div class="dir">Independencia 663, Santiago del Estero</div>
-    <div class="dir">Santiago del Estero, Argentina</div>
-  </div>
-  <div class="divider"></div>
-  <div class="info">Pedido #${v.id}</div>
-  <div class="info">Fecha: ${fecha} - ${hora} hs</div>
-  <div class="info">Forma de pago: <span>${metodoLabel}</span></div>
-  ${clienteHtml}
-  <div class="divider"></div>
-  <table>
-    ${itemsHtml}
-    <tr><td colspan="2"><div class="divider"></div></td></tr>
-    ${descuentoHtml}
-    ${envioHtml}
-    ${senaHtml}
-    <tr class="total-row"><td>TOTAL</td><td>$${parseFloat(v.total).toLocaleString('es-AR')}</td></tr>
+  <div class="c t">${esc(NEGOCIO.nombre)}</div>
+  <div class="c">${esc(NEGOCIO.lugar)}</div>
+  <div class="s"></div>
+  <div>Ticket #${v.id}</div>
+  <div>Fecha: ${fecha} - ${hora} hs</div>
+  <div class="s"></div>
+  <table>${filas}
+    <tr><td colspan="2"><div class="s"></div></td></tr>
+    ${v.descuento > 0 ? `<tr><td>Subtotal</td><td class="der">${pesos(v.subtotal)}</td></tr>
+    <tr><td>Descuento ${v.descuento}%</td><td class="der">- ${pesos(v.subtotal - v.total)}</td></tr>` : ''}
+    <tr class="tot"><td>TOTAL</td><td class="der">${pesos(v.total)}</td></tr>
   </table>
-  <div class="divider"></div>
-  <div class="footer">¡Gracias por tu compra!</div>
+  <div class="s"></div>
+  <div>Pago: ${pago}</div>
+  ${v.recibido ? `<div>Recibido: ${pesos(v.recibido)} - Vuelto: ${pesos(v.vuelto)}</div>` : ''}
+  <div class="s"></div>
+  <div class="c">¡Gracias por tu compra!</div>
+  <div class="c">No válido como factura</div>
 </body></html>`
-
   const win = window.open('', '_blank', 'width=350,height=600')
+  if (!win) { impresoraError.value = 'El navegador bloqueó la ventana del ticket: permití las ventanas emergentes.'; return }
   win.document.write(html)
   win.document.close()
   win.focus()
   setTimeout(() => { win.print(); win.close() }, 400)
 }
 
-function imprimirTicketFallback(v) {
-  const metodoLabel = metodosPago.find(m => m.value === v.metodo_pago)?.label || v.metodo_pago
-  const fecha = v.fecha.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit' })
-  const hora  = v.fecha.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })
+// ── Ventas del día ──────────────────────────────────────────────────────────
+const verHistorial    = ref(false)
+const historialRef    = ref(null)
+const historialVentas = ref([])
+const filtroFecha     = ref(hoy())
+const resumenHoy      = ref({ cantidad: 0, total: 0 })
+const anulando        = ref(false)
+const editPago        = ref({ metodo_pago: '', metodo_pago2: '', monto_pago2: '', cuenta_id: '', error: '', guardando: false })
 
-  // Agrupar items por categoría
-  const grupos = {}
-  for (const item of (v.items || [])) {
-    const cat = item.categoria || 'Otros'
-    if (!grupos[cat]) grupos[cat] = []
-    grupos[cat].push(item)
+const totalDia = computed(() => historialVentas.value.reduce((a, v) => a + (parseFloat(v.total) || 0), 0))
+const resumenMetodos = computed(() => {
+  const mapa = {}
+  const sumar = (metodo, monto) => {
+    if (!metodo || monto <= 0) return
+    mapa[metodo] ??= { metodo, label: metodoLabel(metodo), total: 0 }
+    mapa[metodo].total += monto
   }
-
-  const subtotalOriginal = (v.items || []).reduce((acc, i) => acc + i.precio * i.cantidad, 0)
-
-  let itemsHtml = ''
-  for (const [cat, items] of Object.entries(grupos)) {
-    itemsHtml += `<tr><td colspan="2" class="cat">${cat.toUpperCase()}</td></tr>`
-    for (const item of items) {
-      const subtotal = item.precio * item.cantidad
-      itemsHtml += `
-        <tr>
-          <td class="prod-nombre">${item.nombre}</td>
-          <td class="prod-precio">$${subtotal.toLocaleString('es-AR')}</td>
-        </tr>
-        <tr>
-          <td class="prod-detalle">${item.cantidad}x $${item.precio.toLocaleString('es-AR')}</td>
-          <td></td>
-        </tr>`
-    }
+  for (const v of historialVentas.value) {
+    // Pago dividido: monto_pago2 va a la 2° forma; el resto, a la 1° (igual que el backend)
+    const total  = parseFloat(v.total) || 0
+    const monto2 = v.metodo_pago2 && v.monto_pago2 ? parseFloat(v.monto_pago2) : 0
+    sumar(v.metodo_pago || 'sin_metodo', total - monto2)
+    if (monto2 > 0) sumar(v.metodo_pago2, monto2)
   }
+  return Object.values(mapa)
+})
+const filtroFechaLabel = computed(() => {
+  if (filtroFecha.value === hoy()) return 'hoy'
+  const [y, m, d] = filtroFecha.value.split('-')
+  return `${d}/${m}/${y}`
+})
 
-  const descuentoHtml = v.descuento > 0 ? `
-    <tr class="descuento-row">
-      <td>Descuento (${v.descuento}%)</td>
-      <td>- $${(subtotalOriginal * v.descuento / 100).toLocaleString('es-AR')}</td>
-    </tr>` : ''
-
-  const envioHtml2 = parseFloat(v.costo_envio) > 0 ? `
-    <tr class="descuento-row">
-      <td>Envio</td>
-      <td style="text-align:right">+ $${parseFloat(v.costo_envio).toLocaleString('es-AR')}</td>
-    </tr>` : ''
-
-  const senaHtml2 = parseFloat(v.sena_aplicada) > 0 ? `
-    <tr class="descuento-row">
-      <td>Sena cobrada</td>
-      <td style="text-align:right">- $${parseFloat(v.sena_aplicada).toLocaleString('es-AR')}</td>
-    </tr>` : ''
-
-  const clienteHtml = v.cliente ? `
-  <div class="divider"></div>
-  <div class="info">Cliente: <span>${(v.cliente.nombre || '').substring(0, 28)}</span></div>
-  ${v.cliente.telefono ? `<div class="info">Tel: <span>${v.cliente.telefono}</span></div>` : ''}
-  <div class="info">${v.cliente.tipo_entrega === 'envio'
-    ? 'Envio: ' + (v.cliente.direccion || '') + (v.cliente.localidad ? ', ' + v.cliente.localidad : '')
-    : 'Retiro en el local'}</div>` : ''
-
-  const html = `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="UTF-8">
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    font-family: 'Courier New', monospace;
-    font-size: 10px;
-    width: 48mm;
-    padding: 2mm 1mm;
-    color: #000;
-  }
-  .header { text-align: center; margin-bottom: 6px; }
-  .header .nombre { font-size: 16px; font-weight: bold; letter-spacing: 1px; }
-  .header .dir { font-size: 10px; margin-top: 2px; }
-  .divider { border-top: 1px dashed #000; margin: 5px 0; }
-  .info { font-size: 10px; margin-bottom: 2px; }
-  .info span { font-weight: bold; }
-  table { width: 100%; border-collapse: collapse; margin-top: 4px; }
-  td { padding: 1px 0; vertical-align: top; }
-  .cat { font-weight: bold; font-size: 10px; padding-top: 6px; padding-bottom: 2px; text-decoration: underline; }
-  .prod-nombre { font-size: 10px; width: 65%; }
-  .prod-precio { text-align: right; font-size: 10px; font-weight: bold; }
-  .prod-detalle { font-size: 9px; color: #444; padding-left: 4px; }
-  .descuento-row td { font-size: 10px; }
-  .descuento-row td:last-child { text-align: right; }
-  .total-row td { font-size: 13px; font-weight: bold; padding-top: 4px; }
-  .total-row td:last-child { text-align: right; }
-  .footer { text-align: center; font-size: 10px; margin-top: 8px; }
-  @media print {
-    body { width: 48mm; }
-    @page { margin: 0; size: 58mm auto; }
-  }
-</style>
-</head>
-<body>
-  <div class="header">
-    <div class="nombre">Minimarket Parque de Príncipes</div>
-    <div class="dir">Independencia 663, Santiago del Estero</div>
-    <div class="dir">Santiago del Estero, Argentina</div>
-  </div>
-  <div class="divider"></div>
-  <div class="info">Pedido #${v.id}</div>
-  <div class="info">Fecha: ${fecha} - ${hora} hs</div>
-  <div class="info">Forma de pago: <span>${metodoLabel}</span></div>
-  ${clienteHtml}
-  <div class="divider"></div>
-  <table>
-    ${itemsHtml}
-    <tr><td colspan="2"><div class="divider"></div></td></tr>
-    ${descuentoHtml}
-    ${envioHtml2}
-    ${senaHtml2}
-    <tr class="total-row">
-      <td>TOTAL</td>
-      <td>$${Number(v.total).toLocaleString('es-AR')}</td>
-    </tr>
-  </table>
-  <div class="divider"></div>
-  <div class="footer">¡Gracias por tu compra!</div>
-</body>
-</html>`
-
-  const win = window.open('', '_blank', 'width=350,height=600')
-  win.document.write(html)
-  win.document.close()
-  win.focus()
-  setTimeout(() => { win.print(); win.close() }, 400)
+async function cargarHistorial() {
+  try {
+    const { data } = await axios.get('/api/ventas', { params: { fecha: filtroFecha.value } })
+    // Sin recortar: el total del día y el resumen por forma de pago salen de esta lista
+    historialVentas.value = data.sort((a, b) => b.id - a.id)
+    if (filtroFecha.value === hoy()) resumenHoy.value = { cantidad: data.length, total: totalDia.value }
+  } catch { historialVentas.value = [] }
 }
 
-async function cargarProductos() {
-  const { data } = await axios.get('/api/productos?limit=500')
-  productos.value = data
-  if (!categoriaActiva.value && data.length) {
-    const primeraCategoria = data[0]?.categoria?.codigo
-    if (primeraCategoria) categoriaActiva.value = primeraCategoria
+function alternarHistorial() {
+  verHistorial.value = !verHistorial.value
+  if (verHistorial.value) {
+    if (filtroFecha.value !== hoy()) { filtroFecha.value = hoy(); cargarHistorial() }
+    nextTick(() => historialRef.value?.scrollIntoView({ block: 'start' }))
   }
 }
 
@@ -1726,83 +1308,76 @@ async function cargarClientesCta() {
   try {
     const { data } = await axios.get('/api/cuentas')
     clientesCta.value = data.filter(c => c.tipo === 'cliente')
-  } catch {}
+  } catch { clientesCta.value = [] }
 }
 
-async function cargarHistorial() {
+function abrirEditarPago(v) {
+  editPago.value = {
+    metodo_pago:  v.metodo_pago  || '',
+    metodo_pago2: v.metodo_pago2 || '',
+    monto_pago2:  v.monto_pago2 ? parseFloat(v.monto_pago2) : '',
+    cuenta_id: '', error: '', guardando: false,
+  }
+  modalEditarPago.value = true
+}
+
+async function guardarEditarPago() {
+  const v = ventaDetalle.value
+  if (!editPago.value.metodo_pago || !v) return
+  editPago.value.error = ''
+  editPago.value.guardando = true
   try {
-    const { data } = await axios.get('/api/ventas', { params: { fecha: filtroFecha.value } })
-    // Sin recortar: el total del día y el resumen por método se calculan sobre esta lista,
-    // así que cortarla dejaba ventas afuera y la caja no cerraba.
-    historialVentas.value = data.sort((a, b) => b.id - a.id)
-  } catch { historialVentas.value = [] }
+    await axios.patch(`/api/ventas/${v.id}`, {
+      metodo_pago:  editPago.value.metodo_pago,
+      metodo_pago2: editPago.value.metodo_pago2 || undefined,
+      monto_pago2:  editPago.value.monto_pago2  || undefined,
+      cuenta_id:    editPago.value.cuenta_id    || undefined,
+    })
+    v.metodo_pago  = editPago.value.metodo_pago
+    v.metodo_pago2 = editPago.value.metodo_pago2 || null
+    v.monto_pago2  = editPago.value.monto_pago2  || null
+    modalEditarPago.value = false
+  } catch (err) {
+    editPago.value.error = err.response?.data?.error || 'No se pudo actualizar'
+  } finally { editPago.value.guardando = false }
+}
+
+async function anularVenta() {
+  if (!ventaAAnular.value) return
+  anulando.value = true
+  try {
+    await axios.delete(`/api/ventas/${ventaAAnular.value.id}`)
+    ventaAAnular.value = null
+    await Promise.all([cargarHistorial(), cargarProductos()])
+    mostrarAviso('Venta anulada: lo vendido volvió al stock.', 'info')
+  } catch (err) {
+    mostrarAviso(err.response?.data?.error || 'No se pudo anular la venta')
+  } finally { anulando.value = false }
 }
 
 function descargarPDFVentas() {
-  const fechaLabel = filtroFechaLabel.value
-  const [y, m, d] = filtroFecha.value.split('-')
-  const fechaFormateada = `${d}/${m}/${y}`
-  const hora = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' })
-
-  const resumenHTML = resumenMetodos.value.map(r =>
-    `<div class="resumen-item"><div class="label">${r.label}</div><div class="valor">$${r.total.toLocaleString('es-AR')}</div></div>`
-  ).join('') +
-  `<div class="resumen-item total-dia"><div class="label">TOTAL</div><div class="valor">$${totalDia.value.toLocaleString('es-AR')}</div></div>`
-
-  const filasHTML = historialVentas.value.map((v, i) => {
-    const hora = formatHora(v.fecha)
-    const tipo = v.tipo || 'local'
-    const metodo = metodosPago.find(x => x.value === v.metodo_pago)?.label || v.metodo_pago || '—'
-    const metodo2 = v.metodo_pago2 ? ` + ${metodosPago.find(x => x.value === v.metodo_pago2)?.label || v.metodo_pago2}` : ''
-    const nItems = v.items?.length || 0
-    const bg = i % 2 === 0 ? '#ffffff' : '#f9fafb'
-    return `<tr style="background:${bg}">
-      <td>#${v.id}</td>
-      <td>${hora}</td>
-      <td>${tipo}</td>
-      <td>${nItems} item(s)</td>
-      <td>${metodo}${metodo2}</td>
-      <td style="text-align:right;font-weight:bold;color:#2a9d8f">$${parseFloat(v.total).toLocaleString('es-AR')}</td>
-    </tr>`
-  }).join('')
-
+  const hora = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: TZ })
+  const resumen = resumenMetodos.value.map(r =>
+    `<div style="min-width:100px"><div style="font-size:10px;color:#555;margin-bottom:2px">${esc(r.label)}</div><div style="font-size:14px;font-weight:bold;color:#2F3172">${pesos(r.total)}</div></div>`).join('') +
+    `<div style="min-width:100px"><div style="font-size:10px;color:#555;margin-bottom:2px">TOTAL</div><div style="font-size:14px;font-weight:bold;color:#111">${pesos(totalDia.value)}</div></div>`
+  const filas = historialVentas.value.map((v, i) => `<tr style="background:${i % 2 ? '#f9fafb' : '#fff'}">
+      <td>#${v.id}</td><td>${formatHora(v.fecha)}</td><td>${v.items?.length || 0}</td>
+      <td>${esc(metodoLabel(v.metodo_pago))}${v.metodo_pago2 ? ' + ' + esc(metodoLabel(v.metodo_pago2)) : ''}</td>
+      <td style="text-align:right;font-weight:bold;color:#2F3172">${pesos(v.total)}</td></tr>`).join('')
   const el = document.createElement('div')
   el.style.cssText = 'font-family:Arial,sans-serif;font-size:11px;color:#111;padding:20px;width:190mm'
   el.innerHTML = `
-    <h1 style="font-size:20px;font-weight:bold;margin-bottom:2px">Minimarket Parque de Príncipes — Ventas</h1>
-    <p style="font-size:11px;color:#666;margin-bottom:14px">Fecha: ${fechaLabel} · Generado a las ${hora} hs</p>
-    <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px;background:#f0fdf9;padding:10px 14px;border-radius:8px;border:1px solid #d1fae5">
-      ${resumenHTML}
-    </div>
+    <h1 style="font-size:20px;font-weight:bold;margin-bottom:2px">${esc(NEGOCIO.nombre)} — Ventas</h1>
+    <p style="font-size:11px;color:#666;margin-bottom:14px">Fecha: ${filtroFechaLabel.value} · Generado a las ${hora} hs</p>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px;background:#EEEFF8;padding:10px 14px;border-radius:8px;border:1px solid #d6d8ee">${resumen}</div>
     <table style="width:100%;border-collapse:collapse;font-size:11px">
-      <thead>
-        <tr style="background:#2a9d8f;color:white">
-          <th style="padding:7px 8px;text-align:left">#</th>
-          <th style="padding:7px 8px;text-align:left">Hora</th>
-          <th style="padding:7px 8px;text-align:left">Tipo</th>
-          <th style="padding:7px 8px;text-align:left">Items</th>
-          <th style="padding:7px 8px;text-align:left">Método pago</th>
-          <th style="padding:7px 8px;text-align:right">Total</th>
-        </tr>
-      </thead>
-      <tbody>${filasHTML}</tbody>
-    </table>
-    <p style="margin-top:16px;font-size:10px;color:#999;text-align:right">Minimarket Parque de Príncipes</p>
-  `
-  // Estilos inline para el resumen
-  el.querySelectorAll('.resumen-item').forEach(el => {
-    el.style.cssText = 'min-width:100px'
-  })
-  el.querySelectorAll('.label').forEach(el => {
-    el.style.cssText = 'font-size:10px;color:#555;margin-bottom:2px'
-  })
-  el.querySelectorAll('.valor').forEach(el => {
-    el.style.cssText = 'font-size:14px;font-weight:bold;color:#2a9d8f'
-  })
-  el.querySelectorAll('.total-dia .valor').forEach(el => {
-    el.style.cssText = 'font-size:14px;font-weight:bold;color:#111'
-  })
-
+      <thead><tr style="background:#2F3172;color:#fff">
+        <th style="padding:7px 8px;text-align:left">#</th><th style="padding:7px 8px;text-align:left">Hora</th>
+        <th style="padding:7px 8px;text-align:left">Productos</th><th style="padding:7px 8px;text-align:left">Forma de pago</th>
+        <th style="padding:7px 8px;text-align:right">Total</th></tr></thead>
+      <tbody>${filas}</tbody>
+    </table>`
+  el.querySelectorAll('tbody td').forEach(td => { td.style.padding = '6px 8px' })
   document.body.appendChild(el)
   html2pdf().set({
     margin: [8, 8, 8, 8],
@@ -1814,54 +1389,45 @@ function descargarPDFVentas() {
 }
 
 function descargarExcelVentas() {
-  // Hoja 1: resumen por método de pago
-  const resumenFilas = resumenMetodos.value.map(r => ({
-    'Método de pago': r.label,
-    'Total ($)': r.total,
-  }))
-  resumenFilas.push({ 'Método de pago': 'TOTAL', 'Total ($)': totalDia.value })
-  const wsResumen = XLSX.utils.json_to_sheet(resumenFilas)
+  const resumen = resumenMetodos.value.map(r => ({ 'Forma de pago': r.label, 'Total ($)': r.total }))
+  resumen.push({ 'Forma de pago': 'TOTAL', 'Total ($)': totalDia.value })
+  const wsResumen = XLSX.utils.json_to_sheet(resumen)
   wsResumen['!cols'] = [{ wch: 22 }, { wch: 14 }]
-
-  // Hoja 2: detalle de ventas
-  const detalleFilas = historialVentas.value.map(v => ({
-    '#':            v.id,
-    'Hora':         formatHora(v.fecha),
-    'Tipo':         v.tipo || 'local',
-    'Items':        v.items?.length || 0,
-    'Método pago':  metodosPago.find(x => x.value === v.metodo_pago)?.label || v.metodo_pago || '—',
-    'Método pago 2': v.metodo_pago2 ? metodosPago.find(x => x.value === v.metodo_pago2)?.label || v.metodo_pago2 : '',
-    'Monto pago 2': v.monto_pago2 ? parseFloat(v.monto_pago2) : '',
-    'Descuento (%)': v.descuento || 0,
-    'Total ($)':    parseFloat(v.total),
-  }))
-  const wsDetalle = XLSX.utils.json_to_sheet(detalleFilas)
-  wsDetalle['!cols'] = [
-    { wch: 6 }, { wch: 8 }, { wch: 8 }, { wch: 6 },
-    { wch: 18 }, { wch: 18 }, { wch: 14 }, { wch: 14 }, { wch: 12 },
-  ]
-
+  const wsDetalle = XLSX.utils.json_to_sheet(historialVentas.value.map(v => ({
+    '#':               v.id,
+    'Hora':            formatHora(v.fecha),
+    'Productos':       v.items?.length || 0,
+    'Forma de pago':   metodoLabel(v.metodo_pago),
+    'Forma de pago 2': v.metodo_pago2 ? metodoLabel(v.metodo_pago2) : '',
+    'Monto pago 2':    v.monto_pago2 ? parseFloat(v.monto_pago2) : '',
+    'Descuento (%)':   parseFloat(v.descuento) || 0,
+    'Total ($)':       parseFloat(v.total),
+  })))
+  wsDetalle['!cols'] = [{ wch: 6 }, { wch: 8 }, { wch: 10 }, { wch: 18 }, { wch: 18 }, { wch: 14 }, { wch: 14 }, { wch: 12 }]
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, wsResumen, 'Resumen')
   XLSX.utils.book_append_sheet(wb, wsDetalle, 'Ventas')
-
   XLSX.writeFile(wb, `ventas-minimarket-${filtroFecha.value}.xlsx`)
 }
 
 onMounted(async () => {
-  await cargarProductos()
-  await cargarHistorial()
-  await cargarClientesCta()
-  // Intentar reconectar impresora automáticamente si ya fue autorizada antes
+  window.addEventListener('keydown', teclaGlobal)
+  document.addEventListener('visibilitychange', alVolver)
+  consultaChica.addEventListener('change', alCambiarPantalla)
+  enfocarBusqueda()
+  await Promise.all([cargarProductos(), cargarHistorial(), cargarClientesCta(), cargarMasVendidos()])
+  // Reconectar la impresora si ya se había autorizado antes
   try {
     const devices = await navigator.usb?.getDevices()
-    if (devices?.length) {
-      await conectar()
-    }
-  } catch {}
+    if (devices?.length) await conectar()
+  } catch { /* sin WebUSB */ }
 })
 
 onUnmounted(() => {
-  if (pollPedidos) clearInterval(pollPedidos)
+  window.removeEventListener('keydown', teclaGlobal)
+  document.removeEventListener('visibilitychange', alVolver)
+  consultaChica.removeEventListener('change', alCambiarPantalla)
+  clearTimeout(timerEscaneo)
+  clearTimeout(timerAviso)
 })
 </script>

@@ -105,87 +105,63 @@ async function enviar(data) {
   await device.transferOut(endpoint, data)
 }
 
-export async function imprimirTicketESCPOS({ id, items, total, descuento, sena_aplicada, metodo_pago, fecha, cliente }) {
-  const metodoLabel = {
-    efectivo: 'Efectivo', transferencia: 'Transferencia',
-    debito: 'Debito', credito: 'Credito', qr: 'QR',
-  }[metodo_pago] || metodo_pago || '-'
+// Encabezado de los tickets (térmica y navegador)
+export const NEGOCIO = { nombre: 'Minimarket Parque de Príncipes', corto: 'MINIMARKET', lugar: 'Parque de Príncipes' }
 
-  const fechaStr = new Date(fecha).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit' })
-  const horaStr  = new Date(fecha).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })
+const METODOS = {
+  efectivo: 'Efectivo', transferencia: 'Transferencia', debito: 'Debito',
+  credito: 'Credito', qr: 'QR', cuenta_corriente: 'Cta. corriente',
+}
+const plata = n => `$${(Number(n) || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 })}`
 
-  // Agrupar items por categoría
-  const grupos = {}
-  for (const item of (items || [])) {
-    const cat = item.categoria || item.producto?.categoria?.nombre || 'Otros'
-    if (!grupos[cat]) grupos[cat] = []
-    grupos[cat].push(item)
-  }
+// items = [{ nombre, cantidad, precio }] en el orden en que se pasaron por la caja
+export async function imprimirTicketESCPOS({ id, items, subtotal, total, descuento, metodo_pago, metodo_pago2, monto_pago2, recibido, vuelto, fecha }) {
+  const tz = 'America/Argentina/Buenos_Aires'
+  const fechaStr = new Date(fecha).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: tz })
+  const horaStr  = new Date(fecha).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: tz })
 
-  let partes = [
-    // Inicializar impresora
-    bytes(ESC, 0x40),
-    // Centrar
-    bytes(ESC, 0x61, 0x01),
-    // Doble tamaño
-    bytes(ESC, 0x21, 0x30),
-    linea('CEKETO'),
-    // Normal
-    bytes(ESC, 0x21, 0x00),
-    linea('Independencia 663'),
-    linea('Santiago del Estero'),
+  const partes = [
+    bytes(ESC, 0x40),             // inicializar
+    bytes(ESC, 0x61, 0x01),       // centrar
+    bytes(ESC, 0x21, 0x30),       // doble tamaño (16 caracteres por línea)
+    linea(NEGOCIO.corto),
+    bytes(ESC, 0x21, 0x00),       // normal
+    linea(NEGOCIO.lugar),
     separador('-'),
-    // Alinear izquierda
-    bytes(ESC, 0x61, 0x00),
-    linea(`Pedido #${id}`),
+    bytes(ESC, 0x61, 0x00),       // izquierda
+    linea(`Ticket #${id}`),
     linea(`Fecha: ${fechaStr} ${horaStr} hs`),
-    linea(`Pago: ${metodoLabel}`),
     separador('-'),
   ]
 
-  // Datos del cliente (solo en pedidos online)
-  if (cliente && (cliente.nombre || cliente.telefono)) {
-    if (cliente.nombre)   partes.push(linea(`Cliente: ${String(cliente.nombre).substring(0, 28)}`))
-    if (cliente.telefono) partes.push(linea(`Tel: ${cliente.telefono}`))
-    partes.push(linea(cliente.tipo_entrega === 'envio'
-      ? `Envio: ${cliente.direccion || ''}${cliente.localidad ? ', ' + cliente.localidad : ''}`
-      : 'Retiro en el local'))
-    partes.push(separador('-'))
-  }
-
-  for (const [cat, catItems] of Object.entries(grupos)) {
-    partes.push(bytes(ESC, 0x45, 0x01)) // bold on
-    partes.push(linea(normalizar(cat.toUpperCase())))
-    partes.push(bytes(ESC, 0x45, 0x00)) // bold off
-    for (const item of catItems) {
-      const nombre   = item.nombre || item.producto?.nombre || '-'
-      const precio   = parseFloat(item.precio || item.precio_unit || 0)
-      const cantidad = item.cantidad || 1
-      const subtotal = precio * cantidad
-      // Nombre del producto (truncar si es muy largo)
-      const nombreCorto = normalizar(nombre).substring(0, 28)
-      partes.push(linea(nombreCorto))
-      partes.push(lineaCols(`  ${cantidad}x $${precio.toLocaleString('es-AR')}`, `$${subtotal.toLocaleString('es-AR')}`))
-    }
+  for (const item of (items || [])) {
+    const nombre   = item.nombre || item.producto?.nombre || '-'
+    const precio   = parseFloat(item.precio ?? item.precio_unit ?? 0)
+    const cantidad = item.cantidad || 1
+    partes.push(linea(normalizar(nombre).substring(0, 32)))
+    partes.push(lineaCols(`  ${cantidad} x ${plata(precio)}`, plata(precio * cantidad)))
   }
 
   partes.push(separador('-'))
-
   if (descuento > 0) {
-    partes.push(lineaCols(`Descuento (${descuento}%)`, 'aplicado'))
-  }
-  if (parseFloat(sena_aplicada) > 0) {
-    partes.push(lineaCols('Sena cobrada', `-$${parseFloat(sena_aplicada).toLocaleString('es-AR')}`))
+    partes.push(lineaCols('Subtotal', plata(subtotal)))
+    partes.push(lineaCols(`Descuento ${descuento}%`, `-${plata(subtotal - total)}`))
   }
 
   // Total en doble tamaño
   partes.push(bytes(ESC, 0x21, 0x30))
-  partes.push(lineaCols('TOTAL', `$${Number(total).toLocaleString('es-AR')}`))
+  partes.push(lineaCols('TOTAL', plata(total), 16))
   partes.push(bytes(ESC, 0x21, 0x00))
+
+  partes.push(separador('-'))
+  partes.push(linea(`Pago: ${METODOS[metodo_pago] || metodo_pago || '-'}`))
+  if (metodo_pago2) partes.push(linea(`  + ${METODOS[metodo_pago2] || metodo_pago2}: ${plata(monto_pago2)}`))
+  if (recibido > 0) partes.push(lineaCols(`Recibido ${plata(recibido)}`, `Vuelto ${plata(vuelto)}`))
 
   partes.push(separador('-'))
   partes.push(bytes(ESC, 0x61, 0x01)) // centrar
   partes.push(linea('Gracias por tu compra!'))
+  partes.push(linea('No valido como factura'))
   partes.push(linea(''))
   partes.push(linea(''))
   partes.push(linea(''))
