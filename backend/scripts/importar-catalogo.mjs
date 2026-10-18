@@ -1,6 +1,6 @@
-// Carga el catálogo de códigos de barras (Precios Claros / SEPA) en la base.
-//   node scripts/importar-catalogo.mjs <catalogo-sepa.csv> [surtido-inicial-sugerido.csv]
-// Se puede repetir: actualiza lo que ya estaba (precios de referencia, nombres).
+// Carga el catálogo de códigos de barras (Precios Claros / SEPA + Open Food Facts) en la base.
+//   node scripts/importar-catalogo.mjs <catalogo-completo.csv> [surtido-inicial-sugerido.csv]
+// Se puede repetir: actualiza lo que ya estaba (precios de referencia, nombres, rubro y surtido).
 import fs from 'fs'
 import { sequelize } from '../database.js'
 import CatalogoProducto from '../models/CatalogoProducto.js'
@@ -39,15 +39,18 @@ const filas = leerCsv(archivoTodo).map(r => ({
   ean: r.ean, descripcion: (r.descripcion || '').slice(0, 200), marca: (r.marca || '').slice(0, 120) || null,
   presentacion: (r.presentacion || '').slice(0, 60) || null, categoria: r.categoria_sugerida || null,
   precio_ref_sgo: num(r.precio_mediana_sgo), precio_ref_pais: num(r.precio_mediana_pais),
-  sucursales: num(r.sucursales) || 0, sugerido: sugeridos.has(r.ean),
+  sucursales: num(r.sucursales) || 0, sugerido: sugeridos.has(r.ean), fuente: r.fuente || 'SEPA',
 })).filter(r => r.ean && r.descripcion)
 
 await sequelize.authenticate()
 await CatalogoProducto.sync()
+try {   // bases anteriores a la columna "fuente" (el servidor también la agrega al arrancar)
+  await sequelize.query("ALTER TABLE catalogo_productos ADD COLUMN fuente VARCHAR(10) NULL DEFAULT 'SEPA'")
+} catch (e) { if (e.original?.code !== 'ER_DUP_FIELDNAME') throw e }
 const LOTE = 2000
 for (let i = 0; i < filas.length; i += LOTE) {
   await CatalogoProducto.bulkCreate(filas.slice(i, i + LOTE), {
-    updateOnDuplicate: ['descripcion', 'marca', 'presentacion', 'categoria', 'precio_ref_sgo', 'precio_ref_pais', 'sucursales', 'sugerido'],
+    updateOnDuplicate: ['descripcion', 'marca', 'presentacion', 'categoria', 'precio_ref_sgo', 'precio_ref_pais', 'sucursales', 'sugerido', 'fuente'],
   })
   process.stdout.write(`\r${Math.min(i + LOTE, filas.length).toLocaleString('es-AR')} de ${filas.length.toLocaleString('es-AR')}`)
 }

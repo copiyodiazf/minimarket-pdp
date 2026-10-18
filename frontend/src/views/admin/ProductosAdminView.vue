@@ -18,8 +18,14 @@
           v-if="esAdmin"
           @click="precargarSurtido"
           class="flex items-center gap-2 px-5 py-2.5 bg-oro text-gray-900 rounded-xl font-body text-sm font-medium hover:brightness-95 transition-all"
-          title="Da de alta, con stock 0, los productos más comunes de bebidas, golosinas, snacks y asado"
+          title="Da de alta, con stock 0, unos 1.800 productos: todas las presentaciones de las marcas más vendidas de cada rubro"
         >📦 Precargar surtido</button>
+        <button
+          v-if="esAdmin"
+          @click="abrirCatalogo"
+          class="flex items-center gap-2 px-5 py-2.5 bg-white border border-teal/40 text-teal rounded-xl font-body text-sm font-medium hover:bg-teal/5 transition-all"
+          title="Buscar entre los 80.000 productos con código de barras y cargar los que elijas"
+        >🔎 Agregar desde el catálogo</button>
         <button
           @click="abrirModalNuevo"
           class="flex items-center gap-2 px-5 py-2.5 bg-teal text-white rounded-xl font-body text-sm hover:bg-teal/80 transition-all"
@@ -132,6 +138,87 @@
             </tr>
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <!-- Agregar desde el catálogo de códigos de barras -->
+    <div v-if="cat.abierto" class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" @click.self="cat.abierto = false">
+      <div role="dialog" aria-modal="true" aria-labelledby="titulo-catalogo"
+           class="bg-white rounded-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
+        <div class="p-5 border-b border-gray-200 space-y-3">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h2 id="titulo-catalogo" class="font-display text-xl font-bold text-gray-900">Agregar desde el catálogo</h2>
+              <p class="font-body text-xs text-gray-500">Más de 80.000 productos con código de barras (Precios Claros y Open Food Facts). Se cargan con stock 0 y el precio de referencia.</p>
+            </div>
+            <button @click="cat.abierto = false" class="w-9 h-9 text-gray-400 hover:text-gray-700 text-xl" aria-label="Cerrar">✕</button>
+          </div>
+          <input ref="catBuscarRef" v-model="cat.q" @input="buscarCatalogo" type="search" autocomplete="off"
+            placeholder="Buscá por nombre, marca o código: «coca 2.5», «alfajor jorgito», «fernet»"
+            aria-label="Buscar en el catálogo"
+            class="w-full h-11 px-4 rounded-xl bg-gray-50 border border-gray-200 text-gray-900 font-body text-sm focus:outline-none focus:border-teal" />
+          <div class="flex flex-wrap items-center gap-2">
+            <button v-for="r in [{ categoria: '', total: null }, ...cat.rubros]" :key="r.categoria || 'todos'"
+              @click="cat.rubro = r.categoria; buscarCatalogo()"
+              class="px-3 py-1 rounded-full border font-body text-xs transition-colors"
+              :class="cat.rubro === r.categoria ? 'bg-teal border-teal text-white' : 'border-gray-200 text-gray-600 hover:border-teal'">
+              {{ r.categoria || 'Todos los rubros' }}<span v-if="r.total" class="opacity-70"> · {{ r.total.toLocaleString('es-AR') }}</span>
+            </button>
+            <label class="ml-auto flex items-center gap-1.5 font-body text-xs text-gray-600 cursor-pointer select-none">
+              <input v-model="cat.soloNuevos" type="checkbox" @change="buscarCatalogo" class="accent-[#2F3172]" /> Solo los que no tengo cargados
+            </label>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto">
+          <p v-if="cat.cargando" class="p-6 font-body text-sm text-gray-500">Buscando…</p>
+          <p v-else-if="!cat.resultados.length" class="p-6 font-body text-sm text-gray-500">
+            {{ cat.q || cat.rubro ? 'No hay productos con esa búsqueda.' : 'Escribí algo para buscar o elegí un rubro.' }}
+          </p>
+          <table v-else class="w-full font-body text-sm">
+            <thead class="sticky top-0 bg-white shadow-[0_1px_0_#e5e7eb]">
+              <tr class="text-left text-[11px] uppercase tracking-wide text-gray-500">
+                <th scope="col" class="py-2 pl-5 pr-2 w-10">
+                  <input type="checkbox" :checked="todosMarcados" @change="marcarTodos($event.target.checked)" class="accent-[#2F3172]" aria-label="Marcar todos" />
+                </th>
+                <th scope="col" class="py-2 px-2 font-semibold">Producto</th>
+                <th scope="col" class="py-2 px-2 font-semibold hidden sm:table-cell">Rubro</th>
+                <th scope="col" class="py-2 px-2 pr-5 font-semibold text-right">Precio ref.</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="c in cat.resultados" :key="c.ean" class="border-t border-gray-100" :class="c.cargado ? 'opacity-50' : 'hover:bg-gray-50 cursor-pointer'"
+                  @click="!c.cargado && alternarMarca(c.ean)">
+                <td class="py-2 pl-5 pr-2">
+                  <input type="checkbox" :checked="cat.marcados.has(c.ean)" :disabled="c.cargado" @click.stop @change="alternarMarca(c.ean)"
+                    class="accent-[#2F3172]" :aria-label="`Elegir ${c.descripcion}`" />
+                </td>
+                <td class="py-2 px-2">
+                  <p class="text-gray-900 leading-tight">{{ c.descripcion }}</p>
+                  <p class="text-[11px] text-gray-500"><span class="font-mono">{{ c.ean }}</span><template v-if="c.marca"> · {{ c.marca }}</template>
+                    <span v-if="c.cargado" class="ml-1 font-semibold text-teal">· ya cargado</span>
+                    <span v-else-if="c.fuente === 'OFF'" class="ml-1" title="Viene de Open Food Facts: no trae precio de referencia">· Open Food Facts</span>
+                  </p>
+                </td>
+                <td class="py-2 px-2 text-gray-600 text-xs hidden sm:table-cell">{{ c.categoria || '—' }}</td>
+                <td class="py-2 px-2 pr-5 text-right tabular-nums whitespace-nowrap text-gray-800">
+                  {{ c.precio_sugerido ? '$' + c.precio_sugerido.toLocaleString('es-AR') : '—' }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-if="cat.resultados.length >= 200" class="p-4 font-body text-xs text-gray-500">Se muestran los 200 más comunes. Escribí más palabras para afinar.</p>
+        </div>
+
+        <div class="p-4 border-t border-gray-200 flex flex-wrap items-center justify-between gap-3">
+          <p class="font-body text-sm text-gray-600">{{ cat.marcados.size }} {{ cat.marcados.size === 1 ? 'elegido' : 'elegidos' }}</p>
+          <div class="flex gap-2">
+            <button @click="cat.abierto = false" class="px-4 py-2.5 rounded-xl border border-gray-200 text-gray-600 font-body text-sm hover:border-gray-400">Cerrar</button>
+            <button @click="agregarMarcados" :disabled="!cat.marcados.size || cat.guardando"
+              class="px-5 py-2.5 bg-teal text-white rounded-xl font-body text-sm font-semibold hover:bg-teal/85 disabled:opacity-40">
+              {{ cat.guardando ? 'Cargando…' : `Cargar ${cat.marcados.size || ''} al minimarket` }}</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -273,7 +360,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import axios from 'axios'
 import html2pdf from 'html2pdf.js'
 import * as XLSX from 'xlsx'
@@ -507,7 +594,7 @@ function descargarPDF() {
   document.body.appendChild(el)
   html2pdf().set({
     margin: [8, 8, 8, 8],
-    filename: `productos-ceketo-${fecha.replace(/\//g, '-')}.pdf`,
+    filename: `productos-minimarket-${fecha.replace(/\//g, '-')}.pdf`,
     image: { type: 'jpeg', quality: 0.98 },
     html2canvas: { scale: 2, useCORS: true, logging: false },
     jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
@@ -530,7 +617,7 @@ function descargarExcel() {
   ws['!cols'] = [{ wch: 12 }, { wch: 35 }, { wch: 18 }, { wch: 12 }, { wch: 8 }, { wch: 12 }, { wch: 7 }]
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, 'Productos')
-  XLSX.writeFile(wb, `productos-ceketo-${fecha.replace(/\//g, '-')}.xlsx`)
+  XLSX.writeFile(wb, `productos-minimarket-${fecha.replace(/\//g, '-')}.xlsx`)
 }
 
 // Escanear en "Nuevo producto": completa nombre, código, precio sugerido y categoría desde el catálogo
@@ -557,11 +644,65 @@ async function completarDesdeCatalogo() {
   }
 }
 
+// ── Agregar desde el catálogo: buscar, marcar y cargar de una vez ──
+const cat = ref({ abierto: false, q: '', rubro: '', soloNuevos: true, rubros: [], resultados: [], marcados: new Set(), cargando: false, guardando: false })
+const catBuscarRef = ref(null)
+let timerCat = null
+let pedidoCat = 0
+
+async function abrirCatalogo() {
+  cat.value.abierto = true
+  nextTick(() => catBuscarRef.value?.focus())
+  if (!cat.value.rubros.length) {
+    try { cat.value.rubros = (await axios.get('/api/catalogo/rubros')).data } catch { /* sin filtros por rubro */ }
+  }
+}
+function buscarCatalogo() {
+  clearTimeout(timerCat)
+  const c = cat.value
+  if (!c.q.trim() && !c.rubro) { c.resultados = []; return }
+  const n = ++pedidoCat
+  c.cargando = true
+  timerCat = setTimeout(async () => {
+    try {
+      const { data } = await axios.get('/api/catalogo', { params: { q: c.q.trim() || undefined, categoria: c.rubro || undefined, sin_cargar: c.soloNuevos ? 1 : undefined, limite: 200 } })
+      if (n === pedidoCat) c.resultados = data
+    } catch { if (n === pedidoCat) c.resultados = [] }
+    finally { if (n === pedidoCat) c.cargando = false }
+  }, 250)
+}
+const libres = computed(() => cat.value.resultados.filter(c => !c.cargado))
+const todosMarcados = computed(() => libres.value.length > 0 && libres.value.every(c => cat.value.marcados.has(c.ean)))
+function alternarMarca(ean) {
+  const m = cat.value.marcados
+  m.has(ean) ? m.delete(ean) : m.add(ean)
+}
+function marcarTodos(si) {
+  for (const c of libres.value) si ? cat.value.marcados.add(c.ean) : cat.value.marcados.delete(c.ean)
+}
+async function agregarMarcados() {
+  const c = cat.value
+  if (!c.marcados.size) return
+  c.guardando = true
+  try {
+    const eans = [...c.marcados]
+    const { data } = await axios.post('/api/catalogo/precargar', { eans })
+    const [{ data: prods }, { data: cats }] = await Promise.all([axios.get('/api/productos?limit=5000'), axios.get('/api/categorias')])
+    productos.value = prods
+    categoriasLista.value = cats
+    for (const r of c.resultados) if (c.marcados.has(r.ean)) r.cargado = true
+    c.marcados.clear()
+    mostrarToast(`✓ Se cargaron ${data.creados} producto(s). Revisales el precio y cargales el stock.`)
+  } catch (e) {
+    mostrarToast(e.response?.data?.error || 'No se pudieron cargar')
+  } finally { c.guardando = false }
+}
+
 async function precargarSurtido() {
-  if (!confirm('Se van a dar de alta, con stock 0, los productos más comunes de un minimarket (bebidas, golosinas, snacks, asado…). Los que ya están no se tocan. ¿Seguimos?')) return
+  if (!confirm('Se van a dar de alta, con stock 0, unos 1.800 productos: todas las presentaciones de las marcas más vendidas de cada rubro (bebidas, golosinas, snacks, almacén, lácteos, asado…). Los que ya están no se tocan. ¿Seguimos?')) return
   try {
     const { data } = await axios.post('/api/catalogo/precargar', {})
-    const [{ data: prods }, { data: cats }] = await Promise.all([axios.get('/api/productos?limit=2000'), axios.get('/api/categorias')])
+    const [{ data: prods }, { data: cats }] = await Promise.all([axios.get('/api/productos?limit=5000'), axios.get('/api/categorias')])
     productos.value = prods
     categoriasLista.value = cats
     mostrarToast(data.creados ? `Se agregaron ${data.creados} productos. Ahora cargales el stock.` : 'El surtido ya estaba cargado.')
@@ -577,7 +718,7 @@ function mostrarToast(msg) {
 
 onMounted(async () => {
   const [{ data: prods }, { data: cats }] = await Promise.all([
-    axios.get('/api/productos?limit=2000'),
+    axios.get('/api/productos?limit=5000'),
     axios.get('/api/categorias'),
   ])
   productos.value      = prods

@@ -1,7 +1,8 @@
 import { DataTypes } from 'sequelize'
 import { sequelize } from '../database.js'
 
-// Catálogo de referencia con códigos de barras (Precios Claros / SEPA, licencia CC BY 4.0).
+// Catálogo de referencia con códigos de barras: Precios Claros / SEPA (licencia CC BY 4.0)
+// más lo que suma Open Food Facts (licencia ODbL) de productos que no están en SEPA.
 // NO es la mercadería del minimarket (eso es la tabla productos): sirve para dar de alta
 // un producto con solo escanearlo, con nombre, marca, presentación y un precio sugerido.
 const CatalogoProducto = sequelize.define('CatalogoProducto', {
@@ -14,6 +15,7 @@ const CatalogoProducto = sequelize.define('CatalogoProducto', {
   precio_ref_pais: { type: DataTypes.INTEGER },   // mediana en todo el país
   sucursales:      { type: DataTypes.INTEGER, defaultValue: 0 },   // qué tan común es
   sugerido:        { type: DataTypes.BOOLEAN, defaultValue: false }, // del surtido inicial sugerido
+  fuente:          { type: DataTypes.STRING(10), defaultValue: 'SEPA' }, // SEPA u OFF (Open Food Facts)
 }, {
   tableName: 'catalogo_productos', timestamps: false,
   indexes: [{ fields: ['categoria'] }, { fields: ['sugerido'] }],

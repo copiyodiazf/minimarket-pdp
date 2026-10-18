@@ -18,6 +18,7 @@ const conSugerido = c => ({ ...c.toJSON(), precio_sugerido: sugerido(c) })
 const CODIGOS = {
   'Bebidas': 'BEB', 'Cervezas y bebidas alcohólicas': 'ALC', 'Golosinas': 'GOL', 'Snacks': 'SNK', 'Galletitas': 'GAL',
   'Asado': 'ASA', 'Descartables': 'DES', 'Panificados': 'PAN', 'Hielo': 'HIE', 'Higiene y botiquín': 'HIG', 'Varios': 'VAR',
+  'Almacén': 'ALM', 'Lácteos': 'LAC', 'Fiambres y congelados': 'FYC', 'Helados': 'HEL',
 }
 async function categoriaPara(nombre, cache) {
   nombre = nombre || 'Varios'
@@ -46,16 +47,41 @@ router.get('/ean/:ean', requireAuth, async (req, res) => {
   }
 })
 
-// GET /api/catalogo?q=&categoria=&sugerido=1 → buscar en el catálogo por nombre, marca o código
+// GET /api/catalogo?q=&categoria=&sugerido=1&sin_cargar=1&limite=
+// Buscar en el catálogo: cada palabra tiene que estar en el nombre, la marca o el código ("coca 2.5", "alfajor jorgito").
+// Cada resultado dice si el minimarket ya lo tiene cargado.
 router.get('/', requireAuth, async (req, res) => {
   try {
-    const q = String(req.query.q || '').trim()
+    const palabras = String(req.query.q || '').trim().split(/\s+/).filter(Boolean).slice(0, 6)
     const where = {}
-    if (q) where[Op.or] = [{ descripcion: { [Op.like]: `%${q}%` } }, { marca: { [Op.like]: `%${q}%` } }, { ean: q }]
+    if (palabras.length) where[Op.and] = palabras.map(p => {
+      const like = `%${p.replace(/[%_\\]/g, '\\$&')}%`
+      return { [Op.or]: [{ descripcion: { [Op.like]: like } }, { marca: { [Op.like]: like } }, { ean: { [Op.like]: like } }] }
+    })
     if (req.query.categoria) where.categoria = req.query.categoria
     if (req.query.sugerido) where.sugerido = true
-    const filas = await CatalogoProducto.findAll({ where, order: [['sucursales', 'DESC']], limit: Math.min(Number(req.query.limite) || 30, 500) })
-    res.json(filas.map(conSugerido))
+    const limite = Math.min(Number(req.query.limite) || 30, 500)
+    // Con "sin_cargar" se piden de más para que, sacando los ya cargados, igual se llene la lista
+    const filas = await CatalogoProducto.findAll({ where, order: [['sucursales', 'DESC'], ['descripcion', 'ASC']], limit: req.query.sin_cargar ? limite * 4 : limite })
+    const eans = filas.map(f => f.ean)
+    const cargados = new Set(eans.length ? (await Producto.unscoped().findAll({
+      attributes: ['codigo', 'codigo_barras'], where: { [Op.or]: [{ codigo: eans }, { codigo_barras: eans }] },
+    })).flatMap(p => [p.codigo, p.codigo_barras]) : [])
+    let lista = filas.map(f => ({ ...conSugerido(f), cargado: cargados.has(f.ean) }))
+    if (req.query.sin_cargar) lista = lista.filter(f => !f.cargado)
+    res.json(lista.slice(0, limite))
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// GET /api/catalogo/rubros → cuántos productos hay en cada rubro (para los filtros)
+router.get('/rubros', requireAuth, async (req, res) => {
+  try {
+    // <> '' también deja afuera los NULL
+    const [filas] = await CatalogoProducto.sequelize.query(
+      "SELECT categoria, COUNT(*) AS total FROM catalogo_productos WHERE categoria <> '' GROUP BY categoria ORDER BY total DESC")
+    res.json(filas.map(f => ({ categoria: f.categoria, total: Number(f.total) })))
   } catch (e) {
     res.status(500).json({ error: e.message })
   }
@@ -71,14 +97,16 @@ router.post('/precargar', requireAuth, async (req, res) => {
       attributes: ['codigo', 'codigo_barras'], where: { [Op.or]: [{ codigo: fuente.map(c => c.ean) }, { codigo_barras: fuente.map(c => c.ean) }] },
     })).flatMap(p => [p.codigo, p.codigo_barras]))
     const cache = {}
-    let creados = 0
+    const nuevos = []
     for (const c of fuente) {
       if (yaEstan.has(c.ean)) continue
+      yaEstan.add(c.ean)
       const cat = await categoriaPara(c.categoria, cache)
-      await Producto.create({ codigo: c.ean, codigo_barras: c.ean, nombre: c.descripcion.slice(0, 200), categoria_id: cat.id, precio: sugerido(c) || 0, stock: 0, activo: true })
-      creados++
+      nuevos.push({ codigo: c.ean, codigo_barras: c.ean, nombre: c.descripcion.slice(0, 200), categoria_id: cat.id, precio: sugerido(c) || 0, stock: 0, activo: true })
     }
-    res.json({ creados, yaExistian: fuente.length - creados, total: fuente.length })
+    // De a tandas: con ~2.000 productos, uno por uno contra una base remota tarda demasiado
+    for (let i = 0; i < nuevos.length; i += 500) await Producto.bulkCreate(nuevos.slice(i, i + 500))
+    res.json({ creados: nuevos.length, yaExistian: fuente.length - nuevos.length, total: fuente.length })
   } catch (e) {
     res.status(500).json({ error: e.message })
   }

@@ -1332,7 +1332,7 @@ async function exportarPDF() {
 onMounted(async () => {
   const [catRes, prodRes] = await Promise.all([
     axios.get('/api/categorias'),
-    axios.get('/api/productos?limit=500'),
+    axios.get('/api/productos?limit=5000'),
   ])
   categorias.value = catRes.data
   productos.value  = prodRes.data

@@ -92,22 +92,31 @@
                    placeholder:text-gray-400 focus:outline-none focus:border-teal"
           />
           <ul v-if="mostrarSugerencias" id="caja-sugerencias" role="listbox"
-              class="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden">
-            <li
-              v-for="(p, i) in sugerencias" :id="`sug-${i}`" :key="p.id"
-              role="option" :aria-selected="i === resaltado"
-              @mousedown.prevent="elegirSugerencia(p)" @mouseenter="resaltado = i"
-              class="flex items-center gap-3 px-4 py-2.5 cursor-pointer font-body"
-              :class="i === resaltado ? 'bg-teal text-white' : 'text-gray-900'"
-            >
-              <span class="flex-1 min-w-0">
-                <span class="block text-sm font-medium truncate">{{ p.nombre }}</span>
-                <span class="block text-xs font-mono" :class="i === resaltado ? 'text-white/80' : 'text-gray-500'">
-                  {{ p.codigo_barras || p.codigo }} · stock {{ p.stock }}
+              class="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden max-h-[60vh] overflow-y-auto">
+            <template v-for="(o, i) in opciones" :key="o.clave">
+              <li v-if="o.tipo === 'catalogo' && (i === 0 || opciones[i - 1].tipo !== 'catalogo')" role="presentation"
+                  class="px-4 pt-2.5 pb-1 bg-gray-50 border-t border-gray-200 font-body text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                En el catálogo, todavía sin cargar
+              </li>
+              <li
+                :id="`sug-${i}`" role="option" :aria-selected="i === resaltado"
+                @mousedown.prevent="elegirOpcion(o)" @mouseenter="resaltado = i"
+                class="flex items-center gap-3 px-4 py-2.5 cursor-pointer font-body"
+                :class="i === resaltado ? 'bg-teal text-white' : 'text-gray-900'"
+              >
+                <span class="flex-1 min-w-0">
+                  <span class="block text-sm font-medium truncate">{{ o.tipo === 'producto' ? o.p.nombre : o.c.descripcion }}</span>
+                  <span class="block text-xs font-mono" :class="i === resaltado ? 'text-white/80' : 'text-gray-500'">
+                    <template v-if="o.tipo === 'producto'">{{ o.p.codigo_barras || o.p.codigo }} · stock {{ o.p.stock }}</template>
+                    <template v-else>{{ o.c.ean }}<span class="font-body"> · ＋ dar de alta</span></template>
+                  </span>
                 </span>
-              </span>
-              <span class="text-sm font-semibold tabular-nums whitespace-nowrap">{{ pesos(p.precio) }}</span>
-            </li>
+                <span class="text-sm font-semibold tabular-nums whitespace-nowrap">
+                  <template v-if="o.tipo === 'producto'">{{ pesos(o.p.precio) }}</template>
+                  <template v-else-if="o.c.precio_sugerido"><span class="font-normal text-xs opacity-80">ref. </span>{{ pesos(o.c.precio_sugerido) }}</template>
+                </span>
+              </li>
+            </template>
           </ul>
         </div>
         <button
@@ -844,7 +853,29 @@ const sugerencias = computed(() => {
   }
   return [...exactos, ...empiezan, ...resto].slice(0, 8)
 })
-const mostrarSugerencias = computed(() => buscadorConFoco.value && sugerencias.value.length > 0 && !altaCatalogo.value)
+
+// Lo que todavía no está cargado pero existe en el catálogo de códigos de barras (se pide al servidor)
+const sugCatalogo = ref([])
+let timerCatalogo = null
+let pedidoCatalogo = 0
+function buscarEnCatalogo() {
+  clearTimeout(timerCatalogo)
+  const texto = textoBuscado.value
+  if (texto.length < 3 || /^\d+$/.test(texto)) { sugCatalogo.value = []; return }
+  const n = ++pedidoCatalogo
+  timerCatalogo = setTimeout(async () => {
+    try {
+      const { data } = await axios.get('/api/catalogo', { params: { q: texto, sin_cargar: 1, limite: 5 } })
+      if (n === pedidoCatalogo) sugCatalogo.value = data
+    } catch { if (n === pedidoCatalogo) sugCatalogo.value = [] }
+  }, 250)
+}
+
+const opciones = computed(() => [
+  ...sugerencias.value.map(p => ({ tipo: 'producto', clave: `p${p.id}`, p })),
+  ...sugCatalogo.value.map(c => ({ tipo: 'catalogo', clave: `c${c.ean}`, c })),
+])
+const mostrarSugerencias = computed(() => buscadorConFoco.value && opciones.value.length > 0 && !altaCatalogo.value)
 
 function mostrarAviso(texto, tipo = 'error') {
   clearTimeout(timerAviso)
@@ -857,6 +888,7 @@ function alEscribir() {
   usoFlechas.value = false
   aviso.value = null
   clearTimeout(timerEscaneo)
+  buscarEnCatalogo()
   // Lectores que no mandan Enter: si es un código completo de un producto cargado, entra solo
   const texto = textoBuscado.value
   if (/^\d{8,14}$/.test(texto)) {
@@ -865,12 +897,13 @@ function alEscribir() {
 }
 
 function teclaBusqueda(e) {
-  if (e.key === 'ArrowDown' && sugerencias.value.length) {
+  const n = opciones.value.length
+  if (e.key === 'ArrowDown' && n) {
     e.preventDefault(); usoFlechas.value = true
-    resaltado.value = (resaltado.value + 1) % sugerencias.value.length
-  } else if (e.key === 'ArrowUp' && sugerencias.value.length) {
+    resaltado.value = (resaltado.value + 1) % n
+  } else if (e.key === 'ArrowUp' && n) {
     e.preventDefault(); usoFlechas.value = true
-    resaltado.value = (resaltado.value - 1 + sugerencias.value.length) % sugerencias.value.length
+    resaltado.value = (resaltado.value - 1 + n) % n
   } else if (e.key === 'Enter') {
     e.preventDefault()
     confirmarEntrada()
@@ -883,13 +916,26 @@ function limpiarEntrada() {
   busqueda.value = ''
   resaltado.value = 0
   usoFlechas.value = false
+  clearTimeout(timerCatalogo)
+  pedidoCatalogo++
+  sugCatalogo.value = []
 }
 
-function elegirSugerencia(p) {
-  const { cant } = parsearEntrada(busqueda.value)
-  agregarAlCarrito(p, cant || cantidadActual())
+function elegirOpcion(o, cantidad) {
+  cantidad = cantidad || parsearEntrada(busqueda.value).cant || cantidadActual()
+  if (o.tipo === 'producto') {
+    agregarAlCarrito(o.p, cantidad)
+    limpiarEntrada()
+    enfocarBusqueda()
+  } else abrirAlta(o.c, cantidad)
+}
+
+// Producto del catálogo que el minimarket todavía no tiene: el admin lo da de alta ahí mismo
+function abrirAlta(c, cantidad) {
+  pitido(false)
+  altaCatalogo.value = { ...c, precio: c.precio_sugerido || null, stock: Math.max(cantidad, 1), cantidad, error: '', guardando: false }
   limpiarEntrada()
-  enfocarBusqueda()
+  if (esAdmin) nextTick(() => { altaPrecioRef.value?.focus(); altaPrecioRef.value?.select() })
 }
 
 async function confirmarEntrada() {
@@ -901,9 +947,12 @@ async function confirmarEntrada() {
   const esCodigo = /^\d{4,}$/.test(codigo)
 
   // 1) Código exacto de un producto cargado · 2) lo elegido en la lista (o el primero, si escribió un nombre)
-  let prod = buscarExacto(codigo)
-  if (!prod && sugerencias.value.length && (!esCodigo || usoFlechas.value)) prod = sugerencias.value[resaltado.value] || sugerencias.value[0]
+  const prod = buscarExacto(codigo)
   if (prod) { agregarAlCarrito(prod, cantidad); limpiarEntrada(); return }
+  if (opciones.value.length && (!esCodigo || usoFlechas.value)) {
+    elegirOpcion(opciones.value[resaltado.value] || opciones.value[0], cantidad)
+    return
+  }
 
   // 3) Puede estar cargado con otro formato de código: se pregunta al servidor
   try {
@@ -919,13 +968,7 @@ async function confirmarEntrada() {
       if (data.producto && !data.producto.activo) {
         pitido(false); mostrarAviso(`«${data.producto.nombre}» está dado de baja. Se reactiva desde Productos.`); limpiarEntrada(); return
       }
-      if (data.catalogo && !data.producto) {
-        pitido(false)
-        altaCatalogo.value = { ...data.catalogo, precio: data.catalogo.precio_sugerido || null, stock: Math.max(cantidad, 1), cantidad, error: '', guardando: false }
-        limpiarEntrada()
-        if (esAdmin) nextTick(() => { altaPrecioRef.value?.focus(); altaPrecioRef.value?.select() })
-        return
-      }
+      if (data.catalogo && !data.producto) { abrirAlta(data.catalogo, cantidad); return }
     } catch { /* tampoco está en el catálogo */ }
   }
 
@@ -1429,5 +1472,6 @@ onUnmounted(() => {
   consultaChica.removeEventListener('change', alCambiarPantalla)
   clearTimeout(timerEscaneo)
   clearTimeout(timerAviso)
+  clearTimeout(timerCatalogo)
 })
 </script>

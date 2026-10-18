@@ -537,7 +537,7 @@ async function eliminarMovimiento(m) {
 
 async function cargarProductos() {
   try {
-    const { data } = await axios.get('/api/productos?limit=500')
+    const { data } = await axios.get('/api/productos?limit=5000')
     productos.value = data
   } catch {}
 }

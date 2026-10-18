@@ -14,6 +14,13 @@ import { requireAuth } from './auth.js'
 const router = Router()
 router.use(requireAuth)
 
+// "Stock bajo" solo para lo que ya se trabaja: un producto recién precargado del catálogo
+// (stock 0, nunca comprado, vendido ni contado) no es una alarma, todavía no se empezó a vender.
+const conMovimiento = () => literal(`(
+  EXISTS (SELECT 1 FROM venta_items vi WHERE vi.producto_id = \`Producto\`.\`id\`)
+  OR EXISTS (SELECT 1 FROM compra_items ci WHERE ci.producto_id = \`Producto\`.\`id\`)
+  OR EXISTS (SELECT 1 FROM ajustes_stock aj WHERE aj.producto_id = \`Producto\`.\`id\`))`)
+
 // GET /api/admin/dashboard
 router.get('/dashboard', async (req, res) => {
   try {
@@ -39,7 +46,7 @@ router.get('/dashboard', async (req, res) => {
 
     // Productos con stock bajo (< 5)
     const stockBajo = await Producto.findAll({
-      where: { stock: { [Op.lt]: 5 }, activo: true },
+      where: { stock: { [Op.lt]: 5 }, activo: true, [Op.and]: [conMovimiento()] },
       include: [{ model: Categoria, as: 'categoria', attributes: ['nombre'] }],
       attributes: ['id', 'codigo', 'nombre', 'stock'],
       order: [['stock', 'ASC']],
@@ -100,7 +107,7 @@ router.get('/dashboard', async (req, res) => {
 // GET /api/admin/stock-bajo/count
 router.get('/stock-bajo/count', async (req, res) => {
   try {
-    const count = await Producto.count({ where: { stock: { [Op.lt]: 5 }, activo: true } })
+    const count = await Producto.count({ where: { stock: { [Op.lt]: 5 }, activo: true, [Op.and]: [conMovimiento()] } })
     res.json({ count })
   } catch (err) {
     res.status(500).json({ error: err.message })

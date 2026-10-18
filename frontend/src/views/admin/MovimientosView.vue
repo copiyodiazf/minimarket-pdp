@@ -255,7 +255,7 @@ function exportarCSV() {
 
 onMounted(async () => {
   const [prodRes, catRes] = await Promise.all([
-    axios.get('/api/productos?limit=500'),
+    axios.get('/api/productos?limit=5000'),
     axios.get('/api/categorias'),
   ])
   productos.value  = prodRes.data

@@ -225,6 +225,8 @@ async function start() {
       ['productos', 'precio_costo', 'DECIMAL(12,2) NULL'],
       ['gastos', 'compra_id', 'INT NULL'],
       ['movimientos_cuenta', 'compra_id', 'INT NULL'],
+      // Catálogo de códigos de barras: de qué base viene cada producto (SEPA u Open Food Facts)
+      ['catalogo_productos', 'fuente', "VARCHAR(10) NULL DEFAULT 'SEPA'"],
     ]) {
       try {
         await sequelize.query(`ALTER TABLE ${tabla} ADD COLUMN ${col} ${def}`)
