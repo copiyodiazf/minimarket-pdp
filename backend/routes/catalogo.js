@@ -4,6 +4,21 @@ import CatalogoProducto from '../models/CatalogoProducto.js'
 import Producto from '../models/Producto.js'
 import Categoria from '../models/Categoria.js'
 import { requireAuth } from './auth.js'
+import { normalizar, variantes, productoConCodigo, codigosCargados } from '../utils/codigos.js'
+
+// El código puede venir con o sin ceros adelante: se busca por todas sus formas (usa la clave primaria)
+const enCatalogo = codigo => CatalogoProducto.findOne({ where: { ean: variantes(codigo) } })
+
+// Un producto ya cargado con el mismo nombre y la misma marca que este del catálogo: probablemente el mismo
+// con otro código (la fábrica lo cambió). No se une solo: la caja pregunta "¿es el mismo?".
+async function parecidoCargado(cat) {
+  if (!cat?.descripcion || !cat.marca || /^sin marca$/i.test(cat.marca.trim())) return null
+  const [filas] = await CatalogoProducto.sequelize.query(
+    `SELECT p.id FROM productos p JOIN catalogo_productos c ON c.ean = p.codigo_barras
+     WHERE p.activo = 1 AND c.ean <> :ean AND LOWER(TRIM(c.descripcion)) = LOWER(TRIM(:d)) AND LOWER(TRIM(c.marca)) = LOWER(TRIM(:m)) LIMIT 1`,
+    { replacements: { ean: cat.ean, d: cat.descripcion, m: cat.marca } })
+  return filas[0] ? Producto.findByPk(filas[0].id, { include: [{ model: Categoria, as: 'categoria', attributes: ['id', 'codigo', 'nombre'] }] }) : null
+}
 
 const router = Router()
 
@@ -36,12 +51,10 @@ async function categoriaPara(nombre, cache) {
 router.get('/ean/:ean', requireAuth, async (req, res) => {
   try {
     const ean = String(req.params.ean).replace(/\D/g, '')
-    const [cat, propio] = await Promise.all([
-      CatalogoProducto.findByPk(ean),
-      Producto.findOne({ where: { [Op.or]: [{ codigo_barras: ean }, { codigo: ean }] } }),
-    ])
+    const [cat, propio] = await Promise.all([enCatalogo(ean), productoConCodigo(ean)])
     if (!cat && !propio) return res.status(404).json({ error: 'Ese código no está en el catálogo. Cargalo a mano.' })
-    res.json({ catalogo: cat ? conSugerido(cat) : null, producto: propio })
+    const parecido = !propio && cat ? await parecidoCargado(cat) : null
+    res.json({ catalogo: cat ? conSugerido(cat) : null, producto: propio, parecido })
   } catch (e) {
     res.status(500).json({ error: e.message })
   }
@@ -63,11 +76,8 @@ router.get('/', requireAuth, async (req, res) => {
     const limite = Math.min(Number(req.query.limite) || 30, 500)
     // Con "sin_cargar" se piden de más para que, sacando los ya cargados, igual se llene la lista
     const filas = await CatalogoProducto.findAll({ where, order: [['sucursales', 'DESC'], ['descripcion', 'ASC']], limit: req.query.sin_cargar ? limite * 4 : limite })
-    const eans = filas.map(f => f.ean)
-    const cargados = new Set(eans.length ? (await Producto.unscoped().findAll({
-      attributes: ['codigo', 'codigo_barras'], where: { [Op.or]: [{ codigo: eans }, { codigo_barras: eans }] },
-    })).flatMap(p => [p.codigo, p.codigo_barras]) : [])
-    let lista = filas.map(f => ({ ...conSugerido(f), cargado: cargados.has(f.ean) }))
+    const cargados = filas.length ? await codigosCargados() : new Set()   // incluye códigos alternativos y sin ceros
+    let lista = filas.map(f => ({ ...conSugerido(f), cargado: cargados.has(normalizar(f.ean)) }))
     if (req.query.sin_cargar) lista = lista.filter(f => !f.cargado)
     res.json(lista.slice(0, limite))
   } catch (e) {
@@ -93,14 +103,13 @@ router.post('/precargar', requireAuth, async (req, res) => {
   try {
     const eans = Array.isArray(req.body?.eans) && req.body.eans.length ? req.body.eans.map(String) : null
     const fuente = await CatalogoProducto.findAll({ where: eans ? { ean: eans } : { sugerido: true }, order: [['categoria', 'ASC'], ['sucursales', 'DESC']] })
-    const yaEstan = new Set((await Producto.unscoped().findAll({
-      attributes: ['codigo', 'codigo_barras'], where: { [Op.or]: [{ codigo: fuente.map(c => c.ean) }, { codigo_barras: fuente.map(c => c.ean) }] },
-    })).flatMap(p => [p.codigo, p.codigo_barras]))
+    // Ya cargados: también por sus códigos alternativos (un producto unificado no se vuelve a crear con el código viejo)
+    const yaEstan = await codigosCargados()
     const cache = {}
     const nuevos = []
     for (const c of fuente) {
-      if (yaEstan.has(c.ean)) continue
-      yaEstan.add(c.ean)
+      if (yaEstan.has(normalizar(c.ean))) continue
+      yaEstan.add(normalizar(c.ean))
       const cat = await categoriaPara(c.categoria, cache)
       nuevos.push({ codigo: c.ean, codigo_barras: c.ean, nombre: c.descripcion.slice(0, 200), categoria_id: cat.id, precio: sugerido(c) || 0, stock: 0, activo: true })
     }
@@ -116,11 +125,11 @@ router.post('/precargar', requireAuth, async (req, res) => {
 // un producto que el minimarket todavía no tiene. Solo admin (el candado por rol).
 router.post('/alta', requireAuth, async (req, res) => {
   try {
-    const ean = String(req.body?.ean || '').replace(/\D/g, '')
-    const c = await CatalogoProducto.findByPk(ean)
+    const c = await enCatalogo(String(req.body?.ean || '').replace(/\D/g, ''))
     if (!c) return res.status(404).json({ error: 'Ese código no está en el catálogo' })
-    const ya = await Producto.findOne({ where: { [Op.or]: [{ codigo_barras: ean }, { codigo: ean }] } })
-    if (ya) return res.status(409).json({ error: 'Ese producto ya está cargado', producto: ya })
+    const ean = c.ean
+    const ya = await productoConCodigo(ean)
+    if (ya) return res.status(409).json({ error: `Ya está cargado como «${ya.nombre}»`, producto: ya })
     const precio = Number(req.body.precio) || sugerido(c) || 0
     if (!(precio > 0)) return res.status(400).json({ error: 'Poné el precio de venta' })
     const cat = await categoriaPara(c.categoria, {})

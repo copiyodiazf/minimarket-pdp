@@ -5,7 +5,15 @@ import Producto from '../models/Producto.js'
 import Categoria from '../models/Categoria.js'
 import VentaItem from '../models/VentaItem.js'
 import AjusteStock from '../models/AjusteStock.js'
+import ProductoCodigo from '../models/ProductoCodigo.js'
 import { requireAuth } from './auth.js'
+import { normalizar, productoConCodigo, alternativosPorProducto } from '../utils/codigos.js'
+
+// ¿Ese código ya es de otro producto? (principal, interno o alternativo, con o sin ceros adelante)
+async function codigoOcupado(codigo, excepto) {
+  if (!codigo) return null
+  return productoConCodigo(codigo, { excepto })
+}
 
 const router = Router()
 
@@ -38,7 +46,9 @@ router.get('/', async (req, res) => {
 
     // Para "featured" devolver solo los primeros 6
     if (featured) return res.json(productos.slice(0, 6))
-    res.json(productos)
+    // Con cada producto van sus otros códigos de barras (la caja los reconoce al escanear)
+    const alt = await alternativosPorProducto(productos.map(p => p.id))
+    res.json(productos.map(p => ({ ...p.toJSON(), codigos_alt: alt[p.id] || [] })))
   } catch (err) {
     console.error(err)
     res.status(500).json({ error: err.message })
@@ -114,19 +124,11 @@ router.get('/costos', requireAuth, async (req, res) => {
 // GET /api/productos/barcode/:codigo  (admin)
 router.get('/barcode/:codigo', requireAuth, async (req, res) => {
   try {
-    const codigo = req.params.codigo.replace(/\*/g, '').trim()
-    const producto = await Producto.findOne({
-      where: {
-        activo: true,
-        [Op.or]: [
-          { codigo: { [Op.like]: codigo } },
-          { codigo_barras: { [Op.like]: codigo } },
-        ],
-      },
-      include: [{ model: Categoria, as: 'categoria', attributes: ['id', 'codigo', 'nombre'] }],
-    })
+    // Con o sin ceros adelante, y también por sus códigos alternativos
+    const producto = await productoConCodigo(req.params.codigo, { soloActivos: true })
     if (!producto) return res.status(404).json({ error: 'Producto no encontrado' })
-    res.json(producto)
+    const alt = await alternativosPorProducto([producto.id])
+    res.json({ ...producto.toJSON(), codigos_alt: alt[producto.id] || [] })
   } catch (err) {
     res.status(500).json({ error: err.message })
   }
@@ -165,6 +167,10 @@ router.post('/', requireAuth, async (req, res) => {
   try {
     const { codigo, nombre, categoria_id, codigo_barras, precio, stock, activo } = req.body
     if (!codigo || !nombre) return res.status(400).json({ error: 'Código y nombre son obligatorios' })
+    for (const c of [codigo_barras, codigo]) {
+      const otro = await codigoOcupado(c)
+      if (otro) return res.status(409).json({ error: `El código ${c} ya es de «${otro.nombre}»`, producto: otro })
+    }
     const producto = await Producto.create({
       codigo,
       nombre,
@@ -206,6 +212,10 @@ router.put('/:id', requireAuth, async (req, res) => {
     const producto = await Producto.findByPk(req.params.id)
     if (!producto) return res.status(404).json({ error: 'Producto no encontrado' })
     const { nombre, precio, activo, codigo, codigo_barras, categoria_id } = req.body
+    for (const c of [codigo_barras, codigo]) {
+      const otro = c ? await codigoOcupado(c, producto.id) : null
+      if (otro) return res.status(409).json({ error: `El código ${c} ya es de «${otro.nombre}»` })
+    }
     const updates = {}
     if (nombre        !== undefined) updates.nombre        = nombre
     if (precio        !== undefined) updates.precio        = precio
@@ -220,6 +230,35 @@ router.put('/:id', requireAuth, async (req, res) => {
     // stock NO se actualiza aquí — solo via /ajuste-stock o produccion
     await producto.update(updates)
     res.json(producto)
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
+// POST /api/productos/:id/codigos { codigo } → "este código también es este producto" (solo admin, por el candado de roles)
+// Se usa cuando la fábrica cambió el código: se escanea el nuevo y se lo asocia al producto que ya estaba.
+router.post('/:id/codigos', requireAuth, async (req, res) => {
+  try {
+    const producto = await Producto.findByPk(req.params.id, { include: [{ model: Categoria, as: 'categoria', attributes: ['id', 'codigo', 'nombre'] }] })
+    if (!producto) return res.status(404).json({ error: 'Producto no encontrado' })
+    const codigo = normalizar(req.body?.codigo)
+    if (!/^\d{6,14}$/.test(codigo)) return res.status(400).json({ error: 'Código de barras inválido' })
+    const otro = await codigoOcupado(codigo)
+    if (otro && otro.id !== producto.id) return res.status(409).json({ error: `El código ${codigo} ya es de «${otro.nombre}»` })
+    if (!otro) await ProductoCodigo.create({ codigo, producto_id: producto.id, origen: `Asociado por ${req.admin?.usuario || 'el admin'}` })
+    const alt = await alternativosPorProducto([producto.id])
+    res.status(201).json({ ...producto.toJSON(), codigos_alt: alt[producto.id] || [] })
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
+// DELETE /api/productos/:id/codigos/:codigo → saca un código alternativo (el principal no se toca)
+router.delete('/:id/codigos/:codigo', requireAuth, async (req, res) => {
+  try {
+    const n = await ProductoCodigo.destroy({ where: { producto_id: req.params.id, codigo: normalizar(req.params.codigo) } })
+    if (!n) return res.status(404).json({ error: 'Ese código no estaba asociado' })
+    res.json({ ok: true })
   } catch (err) {
     res.status(500).json({ error: err.message })
   }

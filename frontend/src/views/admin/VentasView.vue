@@ -136,6 +136,19 @@
           <span v-if="altaCatalogo.precio_ref_sgo"> · en Santiago se vende a {{ pesos(altaCatalogo.precio_ref_sgo) }}</span>
         </p>
         <template v-if="esAdmin">
+          <!-- Mismo nombre y marca que uno ya cargado: casi seguro es el mismo con otro código de fábrica -->
+          <div v-if="altaCatalogo.parecido" class="mb-3 rounded-xl bg-white border border-teal/40 p-3">
+            <p class="font-body text-sm text-gray-900">
+              ¿Es el mismo producto que <b>«{{ altaCatalogo.parecido.nombre }}»</b>, que ya está cargado con otro código?
+            </p>
+            <p class="font-body text-xs text-gray-600 mt-0.5">Pasa cuando la fábrica cambia el código: se asocia este código al que ya tenés y no se duplica.</p>
+            <div class="flex flex-wrap gap-2 mt-2">
+              <button @click="esElMismo" :disabled="altaCatalogo.guardando"
+                class="px-4 py-2 bg-teal text-white rounded-xl font-body text-sm font-semibold hover:bg-teal/85 disabled:opacity-50">Sí, es el mismo</button>
+              <button @click="altaCatalogo.parecido = null"
+                class="px-4 py-2 rounded-xl border border-gray-300 text-gray-700 font-body text-sm hover:border-gray-500">No, es otro</button>
+            </div>
+          </div>
           <div class="grid grid-cols-2 gap-3 max-w-md">
             <div>
               <label for="alta-precio" class="block font-body text-xs text-gray-600 mb-1">Precio de venta</label>
@@ -162,6 +175,30 @@
           <p class="font-body text-sm text-gray-800">Pedile al encargado que lo dé de alta para poder venderlo.</p>
           <button @click="cerrarAlta" class="px-3 py-1.5 rounded-lg border border-gray-300 text-gray-600 font-body text-xs">Entendido</button>
         </div>
+      </div>
+
+      <!-- Código que no está en ninguna base: ¿es un producto que ya tenemos con otro código? -->
+      <div v-if="asociar" class="mt-3 bg-gray-50 border border-gray-300 rounded-xl p-4">
+        <p class="font-body text-sm text-gray-900"><b>No encontramos el código {{ asociar.codigo }}</b> en tus productos ni en el catálogo.</p>
+        <p class="font-body text-xs text-gray-600 mb-2">¿Es un producto que ya tenés cargado con otro código? Buscalo y queda asociado: la próxima vez el lector lo reconoce solo.</p>
+        <input ref="asociarRef" v-model="asociar.q" type="text" autocomplete="off" placeholder="Escribí el nombre: «levite pomelo», «alfajor guaymallen»…"
+          aria-label="Buscar el producto para asociar el código"
+          @keydown.enter.prevent="asociarOpciones[0] && asociarA(asociarOpciones[0])" @keydown.esc.prevent="cerrarAsociar"
+          class="w-full max-w-xl px-3 py-2 rounded-xl bg-white border border-gray-200 text-gray-900 font-body text-sm focus:outline-none focus:border-teal" />
+        <ul v-if="asociarOpciones.length" class="mt-2 max-w-xl divide-y divide-gray-100 bg-white border border-gray-200 rounded-xl overflow-hidden">
+          <li v-for="p in asociarOpciones" :key="p.id">
+            <button @click="asociarA(p)" :disabled="asociar.guardando"
+              class="w-full flex items-center gap-3 px-3 py-2 text-left font-body text-sm hover:bg-teal/5 disabled:opacity-50">
+              <span class="flex-1 min-w-0 truncate text-gray-900">{{ p.nombre }}</span>
+              <span class="text-xs text-teal font-semibold whitespace-nowrap">Es este</span>
+            </button>
+          </li>
+        </ul>
+        <div class="flex flex-wrap items-center gap-3 mt-3">
+          <button @click="cerrarAsociar" class="px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700 font-body text-xs">No es ninguno</button>
+          <span class="font-body text-xs text-gray-500">Si es un producto nuevo, cargalo en Productos → «Nuevo producto».</span>
+        </div>
+        <p v-if="asociar.error" class="text-red-600 text-xs mt-2 font-body">{{ asociar.error }}</p>
       </div>
 
       <!-- Más vendidos: para lo que no tiene código (hielo, carbón, pan…) -->
@@ -678,9 +715,18 @@ const productos = ref([])
 const masVendidosIds = ref([])
 let ultimaCarga = 0
 
+// Códigos de barras: con o sin ceros adelante son el mismo (el paquete dice 77949677, la base 0000077949677).
+// Cada producto puede tener varios: el principal y los "otros códigos" (la fábrica lo cambió y circulan los dos).
+const codigoNorm = c => { const t = String(c ?? '').replace(/\*/g, '').trim(); return /^\d+$/.test(t) ? (t.replace(/^0+/, '') || '0') : t.toLowerCase() }
+const codigosDe = p => [p.codigo, p.codigo_barras, ...(p.codigos_alt || [])].filter(Boolean)
 const porId = computed(() => new Map(productos.value.map(p => [p.id, p])))
+const porCodigo = computed(() => {
+  const m = new Map()
+  for (const p of productos.value) for (const c of codigosDe(p)) m.set(codigoNorm(c), p)
+  return m
+})
 const indice = computed(() => productos.value.map(p => ({
-  p, texto: normalizar(`${p.nombre} ${p.codigo} ${p.codigo_barras || ''}`),
+  p, texto: normalizar(`${p.nombre} ${codigosDe(p).join(' ')}`),
 })))
 const rapidos = computed(() => masVendidosIds.value.map(id => porId.value.get(id)).filter(Boolean))
 
@@ -726,6 +772,7 @@ const puedeCobrar  = computed(() => carrito.value.length > 0 && !hayProblemas.va
 
 function agregarAlCarrito(prod, cant = 1) {
   cant = Math.max(1, Math.round(Number(cant) || 1))
+  asociar.value = null
   if (ventaOk.value && !carrito.value.length) ventaOk.value = null   // arrancó el próximo cliente
   confirmarVaciar.value = false
   const existente = carrito.value.find(i => i.producto_id === prod.id)
@@ -836,7 +883,7 @@ function parsearEntrada(txt) {
 const textoBuscado = computed(() => parsearEntrada(busqueda.value).texto.replace(/\*/g, '').trim())
 
 function buscarExacto(codigo) {
-  return productos.value.find(p => p.codigo === codigo || p.codigo_barras === codigo)
+  return porCodigo.value.get(codigoNorm(codigo))
 }
 
 const sugerencias = computed(() => {
@@ -847,7 +894,7 @@ const sugerencias = computed(() => {
   const exactos = [], empiezan = [], resto = []
   for (const { p, texto: t } of indice.value) {
     if (!palabras.every(w => t.includes(w))) continue
-    if (p.codigo === texto || p.codigo_barras === texto) exactos.push(p)
+    if (buscarExacto(texto) === p) exactos.push(p)
     else if (normalizar(p.nombre).startsWith(palabras[0])) empiezan.push(p)
     else resto.push(p)
   }
@@ -931,11 +978,68 @@ function elegirOpcion(o, cantidad) {
 }
 
 // Producto del catálogo que el minimarket todavía no tiene: el admin lo da de alta ahí mismo
-function abrirAlta(c, cantidad) {
+// Si ya hay uno cargado con el mismo nombre y marca ("parecido"), se pregunta si es el mismo con otro código.
+function abrirAlta(c, cantidad, parecido) {
   pitido(false)
-  altaCatalogo.value = { ...c, precio: c.precio_sugerido || null, stock: Math.max(cantidad, 1), cantidad, error: '', guardando: false }
+  asociar.value = null
+  altaCatalogo.value = { ...c, precio: c.precio_sugerido || null, stock: Math.max(cantidad, 1), cantidad, parecido: parecido || null, error: '', guardando: false }
   limpiarEntrada()
-  if (esAdmin) nextTick(() => { altaPrecioRef.value?.focus(); altaPrecioRef.value?.select() })
+  if (!esAdmin) return
+  nextTick(() => { altaPrecioRef.value?.focus(); altaPrecioRef.value?.select() })
+  if (parecido === undefined) {   // elegido desde la lista: se averigua si hay uno parecido
+    axios.get(`/api/catalogo/ean/${c.ean}`).then(({ data }) => {
+      if (altaCatalogo.value?.ean === c.ean && data.parecido) altaCatalogo.value.parecido = data.parecido
+    }).catch(() => {})
+  }
+}
+
+// "Este código también es este producto": queda asociado y la próxima vez el lector lo reconoce solo
+async function asociarCodigo(producto, codigo, cantidad) {
+  const { data } = await axios.post(`/api/productos/${producto.id}/codigos`, { codigo })
+  const actual = porId.value.get(data.id)
+  if (actual) actual.codigos_alt = data.codigos_alt
+  else productos.value.push(data)
+  agregarAlCarrito(porId.value.get(data.id) || data, cantidad || 1)
+  mostrarAviso(`Listo: el código ${codigo} quedó asociado a «${data.nombre}».`, 'info')
+}
+async function esElMismo() {
+  const a = altaCatalogo.value
+  if (!a?.parecido || a.guardando) return
+  a.guardando = true; a.error = ''
+  try {
+    await asociarCodigo(a.parecido, a.ean, a.cantidad)
+    altaCatalogo.value = null
+    enfocarBusqueda()
+  } catch (e) {
+    a.error = e.response?.data?.error || 'No se pudo asociar el código'
+    a.guardando = false
+  }
+}
+
+// Código que no está en ninguna base: el admin puede decir a qué producto ya cargado corresponde
+const asociar = ref(null)   // { codigo, cantidad, q, guardando, error }
+const asociarRef = ref(null)
+const asociarOpciones = computed(() => {
+  const palabras = normalizar(asociar.value?.q || '').split(/\s+/).filter(Boolean)
+  if (!palabras.length) return []
+  return indice.value.filter(({ texto }) => palabras.every(w => texto.includes(w))).slice(0, 6).map(x => x.p)
+})
+async function asociarA(p) {
+  const a = asociar.value
+  if (!a || a.guardando) return
+  a.guardando = true; a.error = ''
+  try {
+    await asociarCodigo(p, a.codigo, a.cantidad)
+    asociar.value = null
+    enfocarBusqueda()
+  } catch (e) {
+    a.error = e.response?.data?.error || 'No se pudo asociar el código'
+    a.guardando = false
+  }
+}
+function cerrarAsociar() {
+  asociar.value = null
+  enfocarBusqueda()
 }
 
 async function confirmarEntrada() {
@@ -968,11 +1072,18 @@ async function confirmarEntrada() {
       if (data.producto && !data.producto.activo) {
         pitido(false); mostrarAviso(`«${data.producto.nombre}» está dado de baja. Se reactiva desde Productos.`); limpiarEntrada(); return
       }
-      if (data.catalogo && !data.producto) { abrirAlta(data.catalogo, cantidad); return }
+      if (data.catalogo && !data.producto) { abrirAlta(data.catalogo, cantidad, data.parecido || null); return }
     } catch { /* tampoco está en el catálogo */ }
   }
 
   pitido(false)
+  if (esCodigo && esAdmin) {   // código desconocido: ¿es un producto que ya tenemos con otro código?
+    altaCatalogo.value = null
+    asociar.value = { codigo, cantidad, q: '', guardando: false, error: '' }
+    limpiarEntrada()
+    nextTick(() => asociarRef.value?.focus())
+    return
+  }
   mostrarAviso(esCodigo
     ? `No encontramos el código ${codigo}. Probá buscarlo por el nombre.`
     : `No hay productos con «${codigo}».`)
@@ -1199,6 +1310,7 @@ function teclaGlobal(e) {
     case 'Escape':
       verEspera.value = false; confirmarVaciar.value = false
       if (altaCatalogo.value) cerrarAlta()
+      if (asociar.value) cerrarAsociar()
       return
   }
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); abrirCobro(); return }

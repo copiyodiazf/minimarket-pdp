@@ -85,8 +85,15 @@
               <!-- Nombre + código -->
               <td class="px-4 py-3">
                 <p class="text-gray-900">{{ p.nombre }}</p>
-                <p class="text-gray-400 font-mono text-xs">{{ p.codigo }}</p>
-                <p v-if="p.codigo_barras" class="text-gray-300 font-mono text-xs">{{ p.codigo_barras }}</p>
+                <p class="text-gray-500 font-mono text-xs">{{ p.codigo_barras || p.codigo }}<template v-if="p.codigo_barras && p.codigo !== p.codigo_barras"> · {{ p.codigo }}</template></p>
+                <!-- Otros códigos del mismo producto (la fábrica lo cambió o se unificó un repetido) -->
+                <p v-if="p.codigos_alt?.length" class="flex flex-wrap items-center gap-1 mt-0.5 text-xs text-gray-500">
+                  <span>También:</span>
+                  <span v-for="c in p.codigos_alt" :key="c" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 font-mono">
+                    {{ c }}
+                    <button v-if="esAdmin" @click="quitarCodigo(p, c)" class="text-gray-400 hover:text-red-500" :aria-label="`Quitar el código ${c}`" title="Quitar este código">✕</button>
+                  </span>
+                </p>
               </td>
               <td class="px-4 py-3 text-gray-500">{{ p.categoria?.nombre }}</td>
               <td class="px-4 py-3 text-right text-gray-600">
@@ -393,15 +400,26 @@ const categoriasFiltro = computed(() => {
   return [...set].sort()
 })
 
+// Busca por nombre o por cualquiera de sus códigos (principal, interno u otros)
+const coincide = (p, q) => {
+  q = q.toLowerCase()
+  return p.nombre.toLowerCase().includes(q) || [p.codigo, p.codigo_barras, ...(p.codigos_alt || [])].some(c => c && c.toLowerCase().includes(q))
+}
 const productosFiltrados = computed(() =>
   productos.value.filter(p => {
     const matchCat  = !filtroCategoria.value || p.categoria?.nombre === filtroCategoria.value
-    const matchBusq = !busqueda.value ||
-      p.nombre.toLowerCase().includes(busqueda.value.toLowerCase()) ||
-      p.codigo.toLowerCase().includes(busqueda.value.toLowerCase())
-    return matchCat && matchBusq
+    return matchCat && (!busqueda.value || coincide(p, busqueda.value))
   })
 )
+
+async function quitarCodigo(p, codigo) {
+  if (!confirm(`¿Quitar el código ${codigo} de «${p.nombre}»? El lector deja de reconocerlo.`)) return
+  try {
+    await axios.delete(`/api/productos/${p.id}/codigos/${codigo}`)
+    p.codigos_alt = p.codigos_alt.filter(c => c !== codigo)
+    mostrarToast('✓ Código quitado')
+  } catch (e) { mostrarToast(e.response?.data?.error || 'No se pudo quitar') }
+}
 
 function abrirModalNuevo() {
   modal.value = { abierto: true, modo: 'crear', productoId: null, form: FORM_VACIO(), error: '', guardando: false, imagenFile: null, imagenPreview: '', imagenActual: '' }
@@ -548,13 +566,7 @@ async function uploadImagen(event, p) {
 }
 
 function productosFiltradosExport() {
-  return productos.value.filter(p => {
-    const matchCat  = !filtroCategoria.value || p.categoria?.nombre === filtroCategoria.value
-    const matchBusq = !busqueda.value ||
-      p.nombre.toLowerCase().includes(busqueda.value.toLowerCase()) ||
-      p.codigo.toLowerCase().includes(busqueda.value.toLowerCase())
-    return matchCat && matchBusq
-  })
+  return productosFiltrados.value
 }
 
 function descargarPDF() {
