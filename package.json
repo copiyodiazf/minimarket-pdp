@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "Sistema del minimarket de Parque de Príncipes: un solo servicio (el servidor también entrega las pantallas)",
-  "engines": { "node": ">=20" },
+  "engines": { "node": "22.x" },
   "scripts": {
     "build": "npm ci --include=dev --prefix frontend && npm run build --prefix frontend && npm ci --omit=dev --prefix backend",
     "start": "node backend/server.js"

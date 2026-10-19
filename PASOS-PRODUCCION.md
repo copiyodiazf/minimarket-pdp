@@ -28,15 +28,40 @@ El `.env` y `produccion.env` no se suben: están en `.gitignore`.
    - **Si lo corrés dos veces,** no pisa nada; para pisarlo hay que agregar `--reemplazar`.
    - **Nunca muestra la clave.**
 
-## 3. Crear el servicio en Render con el Blueprint
+## 3. Crear el Web Service en Render
 
-1. Render → **New → Blueprint** → elegir el repositorio `minimarket-pdp`. Render lee `render.yaml`.
-2. Render pide los valores secretos:
-   - `DB_HOST`, `DB_PORT`, `DB_USER` y `DB_PASSWORD`: los mismos de Aiven del paso 2.
-   - `ADMIN_USUARIO` y `ADMIN_CLAVE`: el primer administrador. La clave tiene que tener 8 caracteres o más.
-   - `JWT_SECRET` lo genera Render solo.
-3. **Apply**. El primer armado tarda unos 4 minutos.
-4. El servicio tiene **autoDeploy apagado**, como los otros sistemas: cada cambio se publica con **Manual Deploy**.
+Render → **New → Web Service** → conectar el repositorio `minimarket-pdp` y completar así:
+
+| Campo | Valor |
+|---|---|
+| Name | `minimarket-pdp` |
+| Branch | `main` |
+| Region | Oregon (la misma que Bellatrix) |
+| Root Directory | *(vacío)* |
+| Language | Node |
+| Build Command | `npm run build` |
+| Start Command | `npm start` |
+| Instance Type | Free para mostrarlo · **Starter para el uso real** |
+
+**Environment Variables:**
+
+| Variable | Valor |
+|---|---|
+| `NODE_ENV` | `production` |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` | los de Aiven, los mismos del paso 2 |
+| `DB_NAME` | `minimarket_pdp` |
+| `DB_SSL` | `true` |
+| `JWT_SECRET` | botón **Generate** (una clave al azar) |
+| `ADMIN_USUARIO` | el usuario del primer administrador |
+| `ADMIN_CLAVE` | su clave, de 8 caracteres o más |
+
+**Advanced:**
+- Health Check Path: `/api/health`
+- Auto-Deploy: **No**. Cada cambio se publica con **Manual Deploy**, como en los otros sistemas.
+
+**Create Web Service.** El primer armado tarda unos 4 minutos.
+
+*(Alternativa: **New → Blueprint** crea el mismo servicio leyendo `render.yaml`, y solo pide los valores secretos.)*
 
 ## 4. Primer ingreso
 
