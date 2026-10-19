@@ -205,6 +205,7 @@
       <p class="hidden md:flex flex-wrap gap-x-5 gap-y-1 mt-3 font-body text-xs text-gray-500">
         <span><kbd :class="KBD">F2</kbd> Buscar</span>
         <span>El código entra solo y el cursor pasa a la cantidad: <kbd :class="KBD">Enter</kbd> vuelve acá</span>
+        <span>Buscador vacío + <kbd :class="KBD">Enter</kbd> → Dinero recibido</span>
         <span><kbd :class="KBD">F4</kbd> Cantidad</span>
         <span><kbd :class="KBD">3*</kbd> antes del código = 3 unidades</span>
         <span><kbd :class="KBD">↑</kbd><kbd :class="KBD">↓</kbd> Elegir</span>
@@ -351,6 +352,34 @@
               <dd class="font-display text-3xl sm:text-4xl font-bold text-teal tabular-nums">{{ pesos(totalFinal) }}</dd>
             </div>
           </dl>
+
+          <!-- Efectivo: Enter con el buscador vacío trae el cursor acá; Enter de nuevo cobra -->
+          <div class="mt-3 rounded-xl border-2 p-3 transition-colors"
+               :class="pagaConFoco ? 'border-oro bg-oro/10' : 'border-gray-200 bg-gray-50'">
+            <div class="flex items-center justify-between gap-3">
+              <label for="caja-recibido" class="font-body font-semibold text-gray-900">💵 Dinero recibido</label>
+              <input id="caja-recibido" ref="pagaConRef" v-model.number="pagaCon" type="number" min="0" inputmode="numeric" placeholder="0"
+                :disabled="!carrito.length"
+                @focus="pagaConFoco = true; $event.target.select()" @blur="pagaConFoco = false" @input="alEscribirPagaCon"
+                @keydown.enter.prevent="cobrarEfectivo" @keydown.esc.prevent="enfocarBusqueda"
+                class="w-36 sm:w-40 h-11 px-3 text-right text-xl font-semibold tabular-nums rounded-xl bg-white border border-gray-300 text-gray-900
+                       focus:outline-none focus:border-teal focus:ring-2 focus:ring-oro disabled:opacity-50
+                       [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
+            </div>
+            <div v-if="carrito.length && totalFinal > 0" class="flex flex-wrap justify-end gap-1.5 mt-2">
+              <button v-for="b in billetes" :key="b" type="button" @click="pagaCon = b; pagaConRef?.focus()"
+                class="px-2.5 py-1 rounded-lg bg-white border border-gray-300 font-body text-xs text-gray-800 hover:border-teal tabular-nums">
+                {{ b === totalFinal ? 'Justo' : pesos(b) }}</button>
+            </div>
+            <div v-if="pagaConNum > 0" class="flex justify-between items-baseline mt-2" role="status" aria-live="polite">
+              <span class="font-body text-gray-700">{{ vueltoCaja >= 0 ? 'Vuelto' : 'Faltan' }}</span>
+              <span class="font-display text-3xl font-bold tabular-nums" :class="vueltoCaja >= 0 ? 'text-teal' : 'text-red-600'">{{ pesos(Math.abs(vueltoCaja)) }}</span>
+            </div>
+            <p class="font-body text-[11px] text-gray-500 mt-1.5">
+              <kbd :class="KBD">Enter</kbd> cobra en efectivo · vacío + <kbd :class="KBD">Enter</kbd>: otras formas de pago
+            </p>
+            <p v-if="ventaErr && !modalCobro" class="text-red-600 text-sm font-body mt-1" role="alert">{{ ventaErr }}</p>
+          </div>
           <button
             @click="abrirCobro" :disabled="!puedeCobrar"
             class="mt-4 w-full py-4 bg-oro text-gray-900 font-body font-bold text-lg rounded-xl hover:brightness-95 transition
@@ -824,6 +853,7 @@ function quitar(i) {
 function vaciar() {
   carrito.value = []
   descuentoPct.value = 0
+  pagaCon.value = ''
   confirmarVaciar.value = false
   ultimoAgregado.value = null
   enfocarBusqueda()
@@ -957,7 +987,9 @@ function teclaBusqueda(e) {
     resaltado.value = (resaltado.value - 1 + n) % n
   } else if (e.key === 'Enter') {
     e.preventDefault()
-    confirmarEntrada()
+    // Buscador vacío + Enter = ya están todos los productos: el cursor pasa a "Dinero recibido"
+    if (!busqueda.value.trim()) irADineroRecibido()
+    else confirmarEntrada()
   } else if (e.key === 'Escape') {
     busqueda.value = ''
   }
@@ -1142,6 +1174,7 @@ function ponerEnEspera() {
   enEspera.value.push({ id: Date.now(), hora: new Date().toISOString(), items: carrito.value, descuento: descuentoPct.value, total: totalFinal.value })
   carrito.value = []
   descuentoPct.value = 0
+  pagaCon.value = ''
   ultimoAgregado.value = null
   confirmarVaciar.value = false
   mostrarAviso('La venta quedó en espera. La retomás desde «En espera», arriba.', 'info')
@@ -1152,11 +1185,51 @@ function retomar(e) {
   enEspera.value = enEspera.value.filter(x => x.id !== e.id)
   carrito.value = e.items
   descuentoPct.value = e.descuento || 0
+  pagaCon.value = ''
   verEspera.value = false
   enfocarBusqueda()
 }
 function descartarEspera(e) {
   enEspera.value = enEspera.value.filter(x => x.id !== e.id)
+}
+
+// ── Efectivo directo: "Dinero recibido" debajo del total ────────────────────
+// Buscador vacío + Enter → acá; se escribe con cuánto paga, se ve el vuelto y Enter cobra en efectivo.
+const pagaCon     = ref('')
+const pagaConRef  = ref(null)
+const pagaConFoco = ref(false)
+const pagaConNum  = computed(() => Number(pagaCon.value) || 0)
+const vueltoCaja  = computed(() => redondear(pagaConNum.value - totalFinal.value))
+
+function irADineroRecibido() {
+  if (!carrito.value.length) { mostrarAviso('Primero pasá los productos.', 'info'); return }
+  nextTick(() => { pagaConRef.value?.focus(); pagaConRef.value?.select() })
+}
+
+async function cobrarEfectivo() {
+  if (!pagaConNum.value || !puedeCobrar.value) { abrirCobro(); return }   // vacío: otra forma de pago (o el aviso de qué falta)
+  if (vueltoCaja.value < 0) { pitido(false); return }                     // no alcanza: lo dice el cartel "Faltan"
+  normalizarDescuento()
+  carrito.value.forEach(normalizarCantidad)
+  metodoPagoSeleccionado.value = 'efectivo'
+  pagoDoble.value = false
+  metodoPago2.value = ''
+  montoPago2.value = ''
+  dineroRecibido.value = pagaConNum.value
+  fechaVenta.value = hoy()
+  cuentaSeleccionada.value = ''
+  ventaErr.value = ''
+  await confirmarVenta()
+}
+
+// Un número de 8 cifras o más en "Dinero recibido" no es plata: es el lector con el próximo producto
+function alEscribirPagaCon(e) {
+  const v = String(e.target.value ?? '')
+  if (v.replace(/\D/g, '').length < 8) return
+  pagaCon.value = ''
+  busqueda.value = v
+  busquedaRef.value?.focus()
+  alEscribir()
 }
 
 // ── Cobro ───────────────────────────────────────────────────────────────────
@@ -1201,7 +1274,8 @@ const puedeConfirmar = computed(() => {
 
 function abrirCobro() {
   if (!puedeCobrar.value) {
-    if (carrito.value.length && hayProblemas.value) mostrarAviso('Hay productos sin precio o sin stock suficiente: resolvelos para poder cobrar.')
+    if (carrito.value.length && hayProblemas.value) mostrarAviso('Hay productos sin precio: ponéselo para poder cobrar.')
+    else if (!carrito.value.length) mostrarAviso('Primero pasá los productos.', 'info')
     return
   }
   normalizarDescuento()
@@ -1214,8 +1288,13 @@ function abrirCobro() {
   fechaVenta.value = hoy()
   cuentaSeleccionada.value = ''
   ventaErr.value = ''
+  // Si ya escribió con cuánto paga, el cobro abre en efectivo con ese monto
+  if (pagaConNum.value > 0) {
+    metodoPagoSeleccionado.value = 'efectivo'
+    dineroRecibido.value = pagaConNum.value
+  }
   modalCobro.value = true
-  nextTick(() => (primerMetodoRef || cobroRef.value)?.focus())
+  nextTick(() => (metodoPagoSeleccionado.value ? confirmarRef.value : (primerMetodoRef || cobroRef.value))?.focus())
 }
 function cerrarCobro() {
   if (enviandoVenta.value) return
@@ -1265,6 +1344,7 @@ async function confirmarVenta() {
     modalCobro.value = false
     carrito.value = []
     descuentoPct.value = 0
+    pagaCon.value = ''
     ultimoAgregado.value = null
     arreglos.value = {}
     if (autoImprimir.value && impresoraConectada.value) imprimirTicket()
