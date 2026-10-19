@@ -99,7 +99,8 @@ router.post('/', async (req, res) => {
     for (const item of items) {
       const producto = await Producto.findByPk(item.producto_id, { transaction: t })
       if (!producto) throw new Error(`Producto ${item.producto_id} no encontrado`)
-      if (producto.stock < item.cantidad) throw new Error(`Stock insuficiente para ${producto.nombre}`)
+      // Se puede vender sin stock cargado (decisión de José, 18/10): el stock queda en negativo y eso
+      // le avisa al dueño que falta cargar la compra. No se frena la venta en el mostrador.
 
       const precio = parseFloat(item.precio_unit || producto.precio)
       const subtotal = precio * parseInt(item.cantidad)

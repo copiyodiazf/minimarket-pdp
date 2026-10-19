@@ -72,10 +72,12 @@ app.use(express.json())
 // Archivos subidos (persistentes)
 app.use('/uploads', express.static(join(__dirname, 'public/uploads')))
 
-// Rate limit global para API (100 req/min por IP)
+// Rate limit global para API: 600 req/min por IP. CEKETO usaba 100 (tenía tienda pública); en el minimarket
+// la caja, la PC del dueño y los celulares salen por el mismo WiFi del complejo y comparten el límite, y con
+// mucha gente 100 se pasaba. El login tiene su propio límite, más estricto (routes/auth.js).
 app.use('/api', rateLimit({
   windowMs: 60 * 1000,
-  max: 100,
+  max: 600,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Demasiadas peticiones. Intentá en un minuto.' },

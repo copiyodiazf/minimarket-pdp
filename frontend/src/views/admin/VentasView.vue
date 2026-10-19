@@ -67,15 +67,6 @@
     <!-- ══ Carga de productos: lector o búsqueda ══ -->
     <section class="bg-white border border-gray-200 rounded-2xl p-3 sm:p-4 mb-4">
       <div class="flex gap-2 sm:gap-3">
-        <div class="w-16 sm:w-20 shrink-0">
-          <label for="caja-cant" class="block font-body text-[11px] font-semibold text-gray-500 uppercase tracking-wide mb-1">Cant.</label>
-          <input
-            id="caja-cant" ref="cantidadRef" v-model.number="cantidadEntrada"
-            type="number" min="1" inputmode="numeric"
-            @focus="$event.target.select()" @keydown.enter.prevent="enfocarBusqueda"
-            class="w-full h-12 sm:h-14 px-1 text-center text-lg font-semibold tabular-nums rounded-xl bg-gray-50 border border-gray-200 text-gray-900 focus:outline-none focus:border-teal"
-          />
-        </div>
         <div class="flex-1 min-w-0 relative">
           <label for="caja-buscar" class="block font-body text-[11px] font-semibold text-gray-500 uppercase tracking-wide mb-1">
             <span class="sm:hidden">Producto</span><span class="hidden sm:inline">Código de barras o nombre del producto</span>
@@ -206,13 +197,14 @@
         <span class="font-body text-xs text-gray-500 shrink-0">Más vendidos:</span>
         <button
           v-for="p in rapidos" :key="p.id"
-          @click="agregarAlCarrito(p, cantidadActual()); enfocarBusqueda()"
+          @click="agregarAlCarrito(p, 1)"
           class="shrink-0 px-3 py-1.5 rounded-full border border-gray-200 bg-gray-50 font-body text-xs text-gray-800 hover:border-teal hover:text-teal whitespace-nowrap"
         >{{ p.nombre }} · {{ pesos(p.precio) }}</button>
       </div>
 
       <p class="hidden md:flex flex-wrap gap-x-5 gap-y-1 mt-3 font-body text-xs text-gray-500">
         <span><kbd :class="KBD">F2</kbd> Buscar</span>
+        <span>El código entra solo y el cursor pasa a la cantidad: <kbd :class="KBD">Enter</kbd> vuelve acá</span>
         <span><kbd :class="KBD">F4</kbd> Cantidad</span>
         <span><kbd :class="KBD">3*</kbd> antes del código = 3 unidades</span>
         <span><kbd :class="KBD">↑</kbd><kbd :class="KBD">↓</kbd> Elegir</span>
@@ -273,15 +265,21 @@
                   <p class="text-gray-900 leading-tight">{{ item.nombre }}</p>
                   <p class="md:hidden text-[11px] text-gray-500 font-mono break-all">{{ item.codigo }}</p>
                   <p class="sm:hidden text-[11px] text-gray-600 tabular-nums">{{ pesos(item.precio) }} c/u</p>
+                  <!-- Se vende igual: solo avisa que falta cargar la compra -->
+                  <p v-if="faltaStock(item)" class="text-[11px] text-amber-800">
+                    Stock cargado: {{ stockDe(item) }} · queda en {{ stockDe(item) - item.cantidad }}
+                  </p>
                 </td>
                 <td class="py-2 px-1 sm:px-2">
                   <div class="flex items-center justify-center gap-1">
                     <button @click="cambiarCantidad(item, -1)" :disabled="item.cantidad <= 1"
                       class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-gray-200 text-gray-600 hover:border-teal hover:text-teal disabled:opacity-30"
                       :aria-label="`Una menos de ${item.nombre}`">−</button>
-                    <input v-model.number="item.cantidad" type="number" min="1" inputmode="numeric"
-                      @change="normalizarCantidad(item)" @focus="$event.target.select()" @keydown.enter.prevent="enfocarBusqueda"
-                      class="w-10 sm:w-12 h-7 sm:h-8 text-center rounded-lg border border-gray-200 bg-white tabular-nums focus:outline-none focus:border-teal"
+                    <input v-model.number="item.cantidad" type="number" min="1" inputmode="numeric" :data-cant="item.producto_id"
+                      @change="normalizarCantidad(item)" @focus="alEnfocarCantidad(item, $event)" @input="alEscribirCantidad(item, $event)"
+                      @keydown.enter.prevent="terminarCantidad(item)" @keydown.esc.prevent="terminarCantidad(item)"
+                      class="w-12 sm:w-14 h-7 sm:h-8 text-center rounded-lg border border-gray-200 bg-white tabular-nums focus:outline-none focus:border-teal focus:ring-2 focus:ring-oro
+                             [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                       :aria-label="`Cantidad de ${item.nombre}`" />
                     <button @click="cambiarCantidad(item, 1)"
                       class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-gray-200 text-gray-600 hover:border-teal hover:text-teal"
@@ -302,34 +300,20 @@
                 </td>
               </tr>
 
-              <!-- Sin precio o sin stock: se resuelve acá mismo (el admin) o se avisa (el cajero) -->
+              <!-- Sin precio no se puede vender: el admin lo pone acá mismo, el cajero avisa -->
               <tr v-if="problemaDe(item)" class="bg-red-50">
                 <td colspan="7" class="px-3 sm:px-5 py-2.5">
                   <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-                    <template v-if="problemaDe(item) === 'precio'">
-                      <span class="text-red-700 font-medium">⚠️ {{ item.nombre }} no tiene precio.</span>
-                      <template v-if="esAdmin">
-                        <label :for="`fix-precio-${item.producto_id}`" class="text-gray-700">Precio de venta</label>
-                        <input :id="`fix-precio-${item.producto_id}`" v-model.number="arreglo(item).precio" type="number" min="1" step="10"
-                          @keydown.enter.prevent="guardarPrecio(item)"
-                          class="w-28 h-8 px-2 text-right rounded-lg border border-red-200 bg-white tabular-nums focus:outline-none focus:border-teal" />
-                        <button @click="guardarPrecio(item)" :disabled="arreglo(item).guardando"
-                          class="px-3 h-8 rounded-lg bg-teal text-white text-xs font-semibold disabled:opacity-50">Guardar precio</button>
-                      </template>
-                      <span v-else class="text-gray-700">Pedile al encargado que le ponga precio.</span>
+                    <span class="text-red-700 font-medium">⚠️ {{ item.nombre }} no tiene precio.</span>
+                    <template v-if="esAdmin">
+                      <label :for="`fix-precio-${item.producto_id}`" class="text-gray-700">Precio de venta</label>
+                      <input :id="`fix-precio-${item.producto_id}`" v-model.number="arreglo(item).precio" type="number" min="1" step="10"
+                        @keydown.enter.prevent="guardarPrecio(item)"
+                        class="w-28 h-8 px-2 text-right rounded-lg border border-red-200 bg-white tabular-nums focus:outline-none focus:border-teal" />
+                      <button @click="guardarPrecio(item)" :disabled="arreglo(item).guardando"
+                        class="px-3 h-8 rounded-lg bg-teal text-white text-xs font-semibold disabled:opacity-50">Guardar precio</button>
                     </template>
-                    <template v-else>
-                      <span class="text-red-700 font-medium">⚠️ Hay {{ stockDe(item) }} en stock y estás vendiendo {{ item.cantidad }}.</span>
-                      <template v-if="esAdmin">
-                        <label :for="`fix-stock-${item.producto_id}`" class="text-gray-700">¿Cuántas hay en el local?</label>
-                        <input :id="`fix-stock-${item.producto_id}`" v-model.number="arreglo(item).stock" type="number" min="0"
-                          @keydown.enter.prevent="guardarStock(item)"
-                          class="w-20 h-8 px-2 text-right rounded-lg border border-red-200 bg-white tabular-nums focus:outline-none focus:border-teal" />
-                        <button @click="guardarStock(item)" :disabled="arreglo(item).guardando"
-                          class="px-3 h-8 rounded-lg bg-teal text-white text-xs font-semibold disabled:opacity-50">Cargar stock</button>
-                      </template>
-                      <span v-else class="text-gray-700">Pedile al encargado que cargue el stock.</span>
-                    </template>
+                    <span v-else class="text-gray-700">Pedile al encargado que le ponga precio.</span>
                     <span v-if="arreglo(item).error" class="text-red-700 text-xs w-full">{{ arreglo(item).error }}</span>
                   </div>
                 </td>
@@ -343,7 +327,7 @@
       <div class="border-t-2 border-gray-200 grid gap-4 p-4 sm:p-5 lg:grid-cols-[1fr_minmax(20rem,26rem)] lg:items-end">
         <div class="font-body text-sm text-gray-600 space-y-1 order-2 lg:order-1">
           <p v-if="carrito.length">{{ carrito.length }} {{ carrito.length === 1 ? 'producto' : 'productos' }} · {{ unidades }} {{ unidades === 1 ? 'unidad' : 'unidades' }}</p>
-          <p v-if="hayProblemas" class="text-red-700 font-medium">Hay productos sin precio o sin stock suficiente: resolvelos arriba para poder cobrar.</p>
+          <p v-if="hayProblemas" class="text-red-700 font-medium">Hay productos sin precio: ponéselo arriba para poder cobrar.</p>
         </div>
         <div class="order-1 lg:order-2">
           <dl class="font-body space-y-1.5">
@@ -761,12 +745,9 @@ const montoDescuento = computed(() => redondear(subtotal.value * descuentoNum.va
 const totalFinal     = computed(() => redondear(subtotal.value - montoDescuento.value))
 
 const stockDe = item => porId.value.get(item.producto_id)?.stock ?? 0
-function problemaDe(item) {
-  if (!(Number(item.precio) > 0)) return 'precio'
-  const p = porId.value.get(item.producto_id)   // mientras no cargó la lista, no se marca nada
-  if (p && p.stock < item.cantidad) return 'stock'
-  return null
-}
+// Sin precio no se cobra. Sin stock SÍ se vende (queda en negativo): solo se avisa en la línea.
+const problemaDe = item => (Number(item.precio) > 0 ? null : 'precio')
+const faltaStock = item => { const p = porId.value.get(item.producto_id); return !!p && p.stock < item.cantidad }
 const hayProblemas = computed(() => carrito.value.some(problemaDe))
 const puedeCobrar  = computed(() => carrito.value.length > 0 && !hayProblemas.value && totalFinal.value > 0)
 
@@ -787,9 +768,42 @@ function agregarAlCarrito(prod, cant = 1) {
     categoria:    prod.categoria?.nombre || 'Otros',
   })
   ultimoAgregado.value = prod.id
-  cantidadEntrada.value = 1
   pitido(true)
-  nextTick(() => tablaRef.value?.querySelector(`[data-pid="${prod.id}"]`)?.scrollIntoView({ block: 'nearest' }))
+  enfocarCantidad(prod.id)
+}
+
+// ── Cantidad en la línea ──
+// Reconocido el producto, el cursor va a su cantidad; con Enter vuelve al buscador para el próximo.
+let focoAutomatico = 0    // cuándo se movió el cursor solo: el Enter que el lector manda al final del código se ignora
+let cantidadAntes = 1
+function enfocarCantidad(pid) {
+  nextTick(() => {
+    const el = tablaRef.value?.querySelector(`input[data-cant="${pid}"]`)
+    if (!el) { enfocarBusqueda(); return }
+    el.closest('tr')?.scrollIntoView({ block: 'nearest' })
+    focoAutomatico = Date.now()
+    el.focus()
+    el.select()
+  })
+}
+function alEnfocarCantidad(item, e) {
+  cantidadAntes = item.cantidad
+  e.target.select()
+}
+// Si con el cursor en la cantidad se pasa otro producto por el lector, esos números son un código, no una cantidad
+function alEscribirCantidad(item, e) {
+  const v = String(e.target.value ?? '')
+  if (v.replace(/\D/g, '').length < 6) return
+  item.cantidad = cantidadAntes || 1
+  e.target.value = item.cantidad
+  busqueda.value = v
+  busquedaRef.value?.focus()
+  alEscribir()
+}
+function terminarCantidad(item) {
+  if (Date.now() - focoAutomatico < 150) return
+  normalizarCantidad(item)
+  enfocarBusqueda()
 }
 
 function cambiarCantidad(item, delta) {
@@ -815,10 +829,10 @@ function vaciar() {
   enfocarBusqueda()
 }
 
-// Arreglos en la misma línea: precio que falta (se guarda en el producto) o stock que no se cargó
+// Precio que falta: el admin lo pone en la misma línea y queda guardado en el producto
 const arreglos = ref({})
 function arreglo(item) {
-  if (!arreglos.value[item.producto_id]) arreglos.value[item.producto_id] = { precio: null, stock: item.cantidad, guardando: false, error: '' }
+  if (!arreglos.value[item.producto_id]) arreglos.value[item.producto_id] = { precio: null, guardando: false, error: '' }
   return arreglos.value[item.producto_id]
 }
 async function guardarPrecio(item) {
@@ -838,40 +852,19 @@ async function guardarPrecio(item) {
     a.error = e.response?.data?.error || 'No se pudo guardar el precio'
   } finally { a.guardando = false }
 }
-async function guardarStock(item) {
-  const a = arreglo(item)
-  const stock = Math.round(Number(a.stock))
-  if (!(stock >= 0)) { a.error = 'Poné cuántas hay'; return }
-  a.guardando = true; a.error = ''
-  try {
-    await axios.put(`/api/productos/${item.producto_id}/ajuste-stock`, { stock_nuevo: stock, observacion: 'Cargado desde la caja' })
-    const p = porId.value.get(item.producto_id)
-    if (p) p.stock = stock
-    delete arreglos.value[item.producto_id]
-    if (stock < item.cantidad) arreglo(item).error = `Quedó en ${stock}: bajá la cantidad o cargá más.`
-    else enfocarBusqueda()
-  } catch (e) {
-    a.error = e.response?.data?.error || 'No se pudo cargar el stock'
-  } finally { a.guardando = false }
-}
-
 // ── Lector y búsqueda ───────────────────────────────────────────────────────
 const busqueda         = ref('')
-const cantidadEntrada  = ref(1)
 const resaltado        = ref(0)
 const usoFlechas       = ref(false)
 const buscadorConFoco  = ref(false)
 const aviso            = ref(null)
 const altaCatalogo     = ref(null)
 const busquedaRef      = ref(null)
-const cantidadRef      = ref(null)
 const descuentoRef     = ref(null)
 const altaPrecioRef    = ref(null)
 const tablaRef         = ref(null)
 let timerEscaneo = null
 let timerAviso   = null
-
-const cantidadActual = () => Math.max(1, Math.round(Number(cantidadEntrada.value) || 1))
 
 // "3*7790895000997" o "3x coca" → 3 unidades
 function parsearEntrada(txt) {
@@ -935,12 +928,23 @@ function alEscribir() {
   usoFlechas.value = false
   aviso.value = null
   clearTimeout(timerEscaneo)
-  buscarEnCatalogo()
-  // Lectores que no mandan Enter: si es un código completo de un producto cargado, entra solo
+  // Código correcto de un producto cargado: entra solo, sin Enter (escrito a mano o con el lector)
   const texto = textoBuscado.value
-  if (/^\d{8,14}$/.test(texto)) {
-    timerEscaneo = setTimeout(() => { if (buscarExacto(textoBuscado.value)) confirmarEntrada() }, 300)
+  if (/^\d{6,14}$/.test(texto) && buscarExacto(texto)) {
+    // 13 o 14 dígitos es un código completo: entra ya. Uno más corto puede ser el comienzo de otro más largo
+    // que el lector todavía está escribiendo: entra si no llega otro dígito en 0,6 s (el lector tarda < 0,1 s).
+    if (texto.length >= 13 && !hayCodigoMasLargo(texto)) { confirmarEntrada(); return }
+    timerEscaneo = setTimeout(() => { if (buscarExacto(textoBuscado.value)) confirmarEntrada() }, 600)
+    return
   }
+  buscarEnCatalogo()
+}
+
+// ¿Hay algún código cargado más largo que empiece igual? (entonces todavía puede faltar escribir)
+function hayCodigoMasLargo(t) {
+  const n = codigoNorm(t)
+  for (const k of porCodigo.value.keys()) if (k.length > n.length && k.startsWith(n)) return true
+  return false
 }
 
 function teclaBusqueda(e) {
@@ -969,11 +973,10 @@ function limpiarEntrada() {
 }
 
 function elegirOpcion(o, cantidad) {
-  cantidad = cantidad || parsearEntrada(busqueda.value).cant || cantidadActual()
+  cantidad = cantidad || parsearEntrada(busqueda.value).cant || 1
   if (o.tipo === 'producto') {
-    agregarAlCarrito(o.p, cantidad)
     limpiarEntrada()
-    enfocarBusqueda()
+    agregarAlCarrito(o.p, cantidad)   // el cursor queda en su cantidad
   } else abrirAlta(o.c, cantidad)
 }
 
@@ -1009,7 +1012,6 @@ async function esElMismo() {
   try {
     await asociarCodigo(a.parecido, a.ean, a.cantidad)
     altaCatalogo.value = null
-    enfocarBusqueda()
   } catch (e) {
     a.error = e.response?.data?.error || 'No se pudo asociar el código'
     a.guardando = false
@@ -1031,7 +1033,6 @@ async function asociarA(p) {
   try {
     await asociarCodigo(p, a.codigo, a.cantidad)
     asociar.value = null
-    enfocarBusqueda()
   } catch (e) {
     a.error = e.response?.data?.error || 'No se pudo asociar el código'
     a.guardando = false
@@ -1045,7 +1046,7 @@ function cerrarAsociar() {
 async function confirmarEntrada() {
   clearTimeout(timerEscaneo)
   const { cant } = parsearEntrada(busqueda.value)
-  const cantidad = cant || cantidadActual()
+  const cantidad = cant || 1
   const codigo = textoBuscado.value
   if (!codigo) return
   const esCodigo = /^\d{4,}$/.test(codigo)
@@ -1097,9 +1098,8 @@ async function darDeAltaYAgregar() {
   try {
     const { data } = await axios.post('/api/catalogo/alta', { ean: a.ean, precio: a.precio, stock: a.stock })
     productos.value.push(data)
-    agregarAlCarrito(data, a.cantidad || 1)
     altaCatalogo.value = null
-    enfocarBusqueda()
+    agregarAlCarrito(data, a.cantidad || 1)
   } catch (e) {
     a.error = e.response?.data?.error || 'No se pudo dar de alta'
     a.guardando = false
@@ -1303,7 +1303,12 @@ function teclaGlobal(e) {
   }
   switch (e.key) {
     case 'F2': e.preventDefault(); enfocarBusqueda(); return
-    case 'F4': e.preventDefault(); cantidadRef.value?.focus(); return
+    case 'F4': {   // cantidad de la última línea agregada
+      e.preventDefault()
+      const pid = ultimoAgregado.value ?? carrito.value.at(-1)?.producto_id
+      if (pid != null) enfocarCantidad(pid)
+      return
+    }
     case 'F6': e.preventDefault(); descuentoRef.value?.focus(); return
     case 'F8': e.preventDefault(); ponerEnEspera(); return
     case 'F9': e.preventDefault(); abrirCobro(); return
