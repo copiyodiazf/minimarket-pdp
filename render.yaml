@@ -1,0 +1,47 @@
+# Blueprint de Render: Minimarket Parque de Príncipes.
+# Es UN solo servicio: el servidor también entrega las pantallas (cuenta 1 de los 25 del plan Hobby).
+# La base va en Aiven (no ocupa lugar en Render): una base nueva "minimarket_pdp" en el servidor de Aiven que ya
+# usan Rítmica y Bellatrix.
+# Los valores marcados sync:false NO se guardan acá: Render los pide al crear el Blueprint. Nunca poner secretos acá.
+services:
+  - type: web
+    name: minimarket-pdp
+    runtime: node
+    plan: free            # ⚠️ para el uso real, pasar a starter: en free se duerme a los 15 min y tarda ~1 min en despertar
+    region: oregon        # la misma que Bellatrix
+    buildCommand: npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: false     # los deploys se hacen a mano (Manual Deploy), como en los otros sistemas
+    envVars:
+      - key: NODE_ENV
+        value: production
+
+      # ── Base de datos (Aiven) ──
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_NAME
+        value: minimarket_pdp
+      - key: DB_SSL
+        value: "true"
+
+      # ── Sesiones ── (Render genera una clave al azar)
+      - key: JWT_SECRET
+        generateValue: true
+
+      # ── Primer administrador ──
+      # Se crea al primer arranque si no hay ninguno. Clave de 8 caracteres o más.
+      # Después de entrar, cambiá la clave desde el sistema y borrá ADMIN_CLAVE de acá.
+      - key: ADMIN_USUARIO
+        sync: false
+      - key: ADMIN_CLAVE
+        sync: false
+
+      # Fotos de productos (opcional): si algún día se suben fotos, agregar en el panel de Render
+      # CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY y CLOUDINARY_API_SECRET. Sin eso el sistema anda igual.

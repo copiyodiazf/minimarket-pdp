@@ -3,3 +3,6 @@ node_modules/
 .env.local
 dist/
 public/uploads/
+# Datos de la base de producción (scripts/copiar-a-produccion.mjs): nunca a git
+produccion.env
+*.sql

@@ -3,6 +3,7 @@ import cors from 'cors'
 import compression from 'compression'
 import rateLimit from 'express-rate-limit'
 import bcrypt from 'bcryptjs'
+import fs from 'fs'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import dotenv from 'dotenv'
@@ -54,6 +55,7 @@ import usuariosRouter      from './routes/usuarios.js'
 import comprasRouter       from './routes/compras.js'
 import catalogoRouter      from './routes/catalogo.js'
 import './models/CatalogoProducto.js'
+import './models/ProductoCodigo.js'
 import { candadoPorRol } from './middleware/roles.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -107,6 +109,15 @@ app.use('/api/catalogo',      catalogoRouter)
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'Minimarket Parque de Príncipes' })
 })
+
+// Las pantallas (frontend ya compilado) las sirve este mismo servidor: todo el sistema es UN servicio en Render
+// (el plan Hobby tiene 25 en total) y no hace falta CORS porque pantallas y API están en la misma dirección.
+const pantallas = join(__dirname, '..', 'frontend', 'dist')
+if (fs.existsSync(join(pantallas, 'index.html'))) {
+  app.use(express.static(pantallas, { index: false, maxAge: '1h' }))
+  app.use('/assets', (req, res) => res.status(404).end())   // un archivo que no existe no devuelve la página
+  app.get(/^\/(?!api\/|uploads\/).*/, (req, res) => res.sendFile(join(pantallas, 'index.html')))
+}
 
 // Conectar a MySQL y arrancar
 async function start() {
