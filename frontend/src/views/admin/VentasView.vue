@@ -358,13 +358,12 @@
                :class="pagaConFoco ? 'border-oro bg-oro/10' : 'border-gray-200 bg-gray-50'">
             <div class="flex items-center justify-between gap-3">
               <label for="caja-recibido" class="font-body font-semibold text-gray-900">💵 Dinero recibido</label>
-              <input id="caja-recibido" ref="pagaConRef" v-model.number="pagaCon" type="number" min="0" inputmode="numeric" placeholder="0"
+              <input id="caja-recibido" ref="pagaConRef" :value="miles(pagaCon)" type="text" inputmode="numeric" autocomplete="off" placeholder="0"
                 :disabled="!carrito.length"
                 @focus="pagaConFoco = true; $event.target.select()" @blur="pagaConFoco = false" @input="alEscribirPagaCon"
                 @keydown.enter.prevent="cobrarEfectivo" @keydown.esc.prevent="enfocarBusqueda"
                 class="w-36 sm:w-40 h-11 px-3 text-right text-xl font-semibold tabular-nums rounded-xl bg-white border border-gray-300 text-gray-900
-                       focus:outline-none focus:border-teal focus:ring-2 focus:ring-oro disabled:opacity-50
-                       [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
+                       focus:outline-none focus:border-teal focus:ring-2 focus:ring-oro disabled:opacity-50" />
             </div>
             <div v-if="carrito.length && totalFinal > 0" class="flex flex-wrap justify-end gap-1.5 mt-2">
               <button v-for="b in billetes" :key="b" type="button" @click="pagaCon = b; pagaConRef?.focus()"
@@ -485,8 +484,8 @@
         <!-- Efectivo: con cuánto paga y el vuelto -->
         <div v-if="metodoPagoSeleccionado === 'efectivo' && !pagoDoble" class="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-3">
           <label for="cobro-recibido" class="block font-body text-sm text-gray-700">💵 ¿Con cuánto paga?</label>
-          <input id="cobro-recibido" ref="recibidoRef" v-model.number="dineroRecibido" type="number" min="0" inputmode="numeric" placeholder="0"
-            @keydown.enter.prevent="confirmarVenta"
+          <input id="cobro-recibido" ref="recibidoRef" :value="miles(dineroRecibido)" type="text" inputmode="numeric" autocomplete="off" placeholder="0"
+            @input="escribirMiles($event, v => { dineroRecibido = v })" @keydown.enter.prevent="confirmarVenta"
             class="w-full h-12 px-3 text-xl font-semibold tabular-nums rounded-xl bg-white border border-amber-300 text-gray-900 focus:outline-none focus:border-teal" />
           <div class="flex flex-wrap gap-2">
             <button v-for="b in billetes" :key="b" @click="dineroRecibido = b"
@@ -530,7 +529,8 @@
           <div v-if="metodoPago2">
             <label for="cobro-monto2" class="block font-body text-xs text-gray-600 mb-1">Monto con {{ metodoLabel(metodoPago2) }}</label>
             <div class="flex gap-2">
-              <input id="cobro-monto2" v-model.number="montoPago2" type="number" min="1" :max="totalFinal - 1" placeholder="0"
+              <input id="cobro-monto2" :value="miles(montoPago2)" type="text" inputmode="numeric" autocomplete="off" placeholder="0"
+                @input="escribirMiles($event, v => { montoPago2 = v })"
                 class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border border-teal/30 text-gray-800 font-body text-sm tabular-nums focus:outline-none focus:border-teal" />
               <button type="button" @click="montoPago2 = Math.round(totalFinal / 2)"
                 class="px-3 py-2 rounded-xl border border-teal/40 text-teal font-body text-xs font-semibold hover:bg-teal/10">Mitad</button>
@@ -1224,12 +1224,29 @@ async function cobrarEfectivo() {
 
 // Un número de 8 cifras o más en "Dinero recibido" no es plata: es el lector con el próximo producto
 function alEscribirPagaCon(e) {
-  const v = String(e.target.value ?? '')
-  if (v.replace(/\D/g, '').length < 8) return
+  const digitos = String(e.target.value ?? '').replace(/\D/g, '')
+  if (digitos.length < 8) { escribirMiles(e, v => { pagaCon.value = v }); return }
   pagaCon.value = ''
-  busqueda.value = v
+  e.target.value = ''
+  busqueda.value = digitos
   busquedaRef.value?.focus()
   alEscribir()
+}
+
+// Campos de plata con puntos de miles mientras se escribe (26000 → 26.000). Se guarda el número, sin puntos.
+const miles = n => (n === '' || n == null || !Number.isFinite(Number(n))) ? '' : Number(n).toLocaleString('es-AR', { maximumFractionDigits: 0 })
+function escribirMiles(e, asignar) {
+  const el = e.target
+  const pos = el.selectionStart ?? el.value.length
+  const cifrasDerecha = el.value.slice(pos).replace(/\D/g, '').length   // para dejar el cursor donde estaba
+  const digitos = el.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 9)
+  const valor = digitos ? Number(digitos) : ''
+  asignar(valor)
+  const texto = miles(valor)
+  el.value = texto
+  let i = texto.length
+  for (let d = 0; i > 0 && d < cifrasDerecha; i--) if (/\d/.test(texto[i - 1])) d++
+  el.setSelectionRange(i, i)
 }
 
 // ── Cobro ───────────────────────────────────────────────────────────────────
