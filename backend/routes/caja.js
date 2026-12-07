@@ -7,16 +7,18 @@ import Venta from '../models/Venta.js'
 import Gasto from '../models/Gasto.js'
 import MovimientoCuenta from '../models/MovimientoCuenta.js'
 import CuentaCorriente from '../models/CuentaCorriente.js'
+import Auditoria from '../models/Auditoria.js'
 import { requireAuth } from './auth.js'
+import { cajaDelUsuario, registrar } from '../utils/cajas.js'
 
 const router = Router()
 router.use(requireAuth)
 
 // ── GET /api/caja/actual ─────────────────────────────────────────
-// Devuelve la caja abierta (si existe) con resumen completo
+// La caja abierta DEL USUARIO que pregunta (cada cajero trabaja con la suya), con su resumen
 router.get('/actual', async (req, res) => {
   try {
-    const caja = await Caja.findOne({ where: { estado: 'abierta' }, order: [['fecha_apertura', 'DESC']] })
+    const caja = await cajaDelUsuario(req)
     if (!caja) return res.json(null)
 
     const resumen = await _resumenCaja(caja)
@@ -39,6 +41,22 @@ router.get('/historial', async (req, res) => {
   }
 })
 
+// ── GET /api/caja/abiertas ───────────────────────────────────────
+// Todas las cajas abiertas en este momento (una por cajero), con lo que lleva cada una
+router.get('/abiertas', async (req, res) => {
+  try {
+    const cajas = await Caja.findAll({ where: { estado: 'abierta' }, order: [['fecha_apertura', 'ASC']] })
+    const lista = []
+    for (const caja of cajas) {
+      const r = await _resumenCaja(caja)
+      lista.push({ caja, ventas: r.ventas, totalVentas: r.totalVentas, saldoTeorico: r.saldoTeorico, anuladas: r.anulaciones.length })
+    }
+    res.json(lista)
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
 // ── GET /api/caja/:id ────────────────────────────────────────────
 router.get('/:id', async (req, res) => {
   try {
@@ -54,15 +72,17 @@ router.get('/:id', async (req, res) => {
 // ── POST /api/caja/abrir ─────────────────────────────────────────
 router.post('/abrir', async (req, res) => {
   try {
-    // Solo puede haber una caja abierta
-    const abierta = await Caja.findOne({ where: { estado: 'abierta' } })
-    if (abierta) return res.status(400).json({ error: 'Ya hay una caja abierta', caja_id: abierta.id })
+    // Cada usuario tiene su propia caja: puede haber varias abiertas (una por cajero), nunca dos del mismo
+    const usuario = req.admin?.usuario
+    if (!usuario) return res.status(400).json({ error: 'Iniciá sesión para abrir la caja' })
+    const abierta = await cajaDelUsuario(req)
+    if (abierta) return res.status(400).json({ error: 'Ya tenés una caja abierta', caja_id: abierta.id })
 
-    const { saldo_inicial = 0, saldo_billetera_inicial = 0, usuario } = req.body
+    const { saldo_inicial = 0, saldo_billetera_inicial = 0 } = req.body
     const caja = await Caja.create({
       saldo_inicial:           parseFloat(saldo_inicial) || 0,
       saldo_billetera_inicial: parseFloat(saldo_billetera_inicial) || 0,
-      usuario:                 usuario || null,
+      usuario,
       estado:                  'abierta',
     })
     res.status(201).json(caja)
@@ -90,6 +110,7 @@ router.post('/:id/movimiento', async (req, res) => {
       monto: parseFloat(monto),
       medio: medio || 'efectivo',
       fecha: fecha || new Date().toISOString().split('T')[0],
+      usuario: req.admin?.usuario || null,
     })
     res.status(201).json(mov)
   } catch (err) {
@@ -104,6 +125,13 @@ router.delete('/:id/movimiento/:movId', async (req, res) => {
       where: { id: req.params.movId, caja_id: req.params.id }
     })
     if (!mov) return res.status(404).json({ error: 'Movimiento no encontrado' })
+    const caja = await Caja.findByPk(mov.caja_id)
+    if (caja?.estado === 'cerrada') return res.status(400).json({ error: 'La caja ya está cerrada' })
+    await registrar(req, {
+      accion: 'movimiento_caja_borrado', entidad: 'movimiento_caja', entidad_id: mov.id, caja_id: mov.caja_id,
+      motivo: String(req.body?.motivo || '').trim().slice(0, 300) || null, monto: mov.monto,
+      detalle: { tipo: mov.tipo, concepto: mov.concepto, medio: mov.medio, cargado_por: mov.usuario, cargado_el: mov.createdAt },
+    })
     await mov.destroy()
     res.json({ ok: true })
   } catch (err) {
@@ -128,6 +156,7 @@ router.post('/:id/cerrar', async (req, res) => {
       arqueo_efectivo:  arqueo_efectivo !== undefined ? parseFloat(arqueo_efectivo) : null,
       arqueo_billetera: arqueo_billetera !== undefined ? parseFloat(arqueo_billetera) : null,
       nota_cierre:      nota_cierre || null,
+      cerrada_por:      req.admin?.usuario || null,
     })
 
     res.json({ ok: true, caja, resumen })
@@ -137,13 +166,12 @@ router.post('/:id/cerrar', async (req, res) => {
 })
 
 // ── Helper interno ───────────────────────────────────────────────
+// Todo lo de una caja se busca por caja_id (no por horario): así dos cajeros con la caja abierta
+// al mismo tiempo no se mezclan, y un gasto de la tarde no aparece en el turno de la mañana.
 async function _resumenCaja(caja) {
-  const desde = caja.fecha_apertura
-  const hasta = caja.fecha_cierre || new Date()
-
-  // Ventas en el período
+  // Ventas cobradas en esta caja
   const ventas = await Venta.findAll({
-    where: { fecha: { [Op.between]: [desde, hasta] } },
+    where: { caja_id: caja.id },
     attributes: ['metodo_pago', 'metodo_pago2', 'monto_pago2', 'total'],
   })
 
@@ -162,12 +190,8 @@ async function _resumenCaja(caja) {
     totalVentas += total
   }
 
-  // Gastos en el período agrupados por método de pago
-  const gastos = await Gasto.findAll({
-    where: { fecha: { [Op.between]: [desde.toISOString().split('T')[0], hasta.toISOString().split('T')[0]] } },
-    attributes: ['metodo_pago', 'monto'],
-  })
-
+  // Gastos pagados con plata de esta caja
+  const gastos = await Gasto.findAll({ where: { caja_id: caja.id }, attributes: ['metodo_pago', 'monto'] })
   const gastosPorMetodo = {}
   let totalGastos = 0
   for (const g of gastos) {
@@ -176,23 +200,19 @@ async function _resumenCaja(caja) {
     totalGastos += parseFloat(g.monto)
   }
 
-  // Cobros de clientes en cuentas corrientes (pagos que recibimos de clientes, con método de pago)
-  // Estos NO crean una Venta — solo MovimientoCuenta tipo='pago' en cuentas de tipo='cliente'
-  const cobrosCtaCte = await MovimientoCuenta.findAll({
-    where: {
-      tipo: 'pago',
-      createdAt: { [Op.between]: [desde, hasta] },
-      metodo_pago: { [Op.not]: null },
-      venta_id: null, // excluir los que ya tienen venta asociada
-    },
+  // Cobros de deudas de clientes (fiado) que entraron en esta caja.
+  // ⚠️ Van APARTE de las ventas: la venta a cuenta ya se contó el día que se hizo; si el cobro también
+  // sumara en "ventas", la misma plata se contaba dos veces.
+  const cobros = await MovimientoCuenta.findAll({
+    where: { caja_id: caja.id, tipo: 'pago', metodo_pago: { [Op.not]: null } },
     include: [{ model: CuentaCorriente, as: 'cuenta', attributes: ['tipo'], where: { tipo: 'cliente' } }],
     attributes: ['metodo_pago', 'monto'],
   })
-
-  for (const c of cobrosCtaCte) {
-    const m = c.metodo_pago
-    ventasPorMetodo[m] = (ventasPorMetodo[m] || 0) + parseFloat(c.monto)
-    totalVentas += parseFloat(c.monto)
+  const cobrosPorMetodo = {}
+  let totalCobros = 0
+  for (const c of cobros) {
+    cobrosPorMetodo[c.metodo_pago] = (cobrosPorMetodo[c.metodo_pago] || 0) + parseFloat(c.monto)
+    totalCobros += parseFloat(c.monto)
   }
 
   // Movimientos manuales de caja
@@ -212,19 +232,29 @@ async function _resumenCaja(caja) {
 
   // Saldo teórico en efectivo
   const efectivoVentas = ventasPorMetodo['efectivo'] || 0
+  const efectivoCobros = cobrosPorMetodo['efectivo'] || 0
   const efectivoGastos = gastosPorMetodo['efectivo'] || 0
-  const saldoTeorico = parseFloat(caja.saldo_inicial) + efectivoVentas - efectivoGastos + totalIngresos - totalEgresos
+  const saldoTeorico = parseFloat(caja.saldo_inicial) + efectivoVentas + efectivoCobros - efectivoGastos + totalIngresos - totalEgresos
 
   // Saldo teórico billetera virtual (todos los métodos digitales + movimientos billetera)
   const METODOS_DIGITALES = ['transferencia', 'qr', 'debito', 'credito']
-  const billeteraVentas = METODOS_DIGITALES.reduce((acc, m) => acc + (ventasPorMetodo[m] || 0), 0)
+  const billeteraVentas = METODOS_DIGITALES.reduce((acc, m) => acc + (ventasPorMetodo[m] || 0) + (cobrosPorMetodo[m] || 0), 0)
   const billeteraGastos = METODOS_DIGITALES.reduce((acc, m) => acc + (gastosPorMetodo[m] || 0), 0)
   const saldoBilleteraFinal = parseFloat(caja.saldo_billetera_inicial) + billeteraVentas - billeteraGastos + totalIngresosBilletera - totalEgresosBilletera
+
+  // Lo que se anuló o se borró en este turno (para controlar en el cierre)
+  const anulaciones = await Auditoria.findAll({
+    where: { caja_id: caja.id },
+    order: [['createdAt', 'ASC']],
+    attributes: ['id', 'accion', 'entidad_id', 'usuario', 'motivo', 'monto', 'detalle', 'createdAt'],
+  })
 
   return {
     ventas: ventas.length,
     totalVentas,
     ventasPorMetodo,
+    cobrosPorMetodo,
+    totalCobros,
     gastosPorMetodo,
     totalGastos,
     movimientos,
@@ -236,6 +266,7 @@ async function _resumenCaja(caja) {
     saldoBilleteraFinal,
     billeteraVentas,
     billeteraGastos,
+    anulaciones: anulaciones.map(a => ({ ...a.toJSON(), detalle: a.detalle ? JSON.parse(a.detalle) : null })),
   }
 }
 

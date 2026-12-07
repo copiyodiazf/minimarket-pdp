@@ -17,6 +17,7 @@ import CompraArchivo from '../models/CompraArchivo.js'
 import { requireAuth } from './auth.js'
 import { productoConCodigo } from '../utils/codigos.js'
 import { tienePermisoTotal } from '../middleware/roles.js'
+import { cajaParaHoy } from '../utils/cajas.js'
 
 // ── Compras ─────────────────────────────────────────────────────────────────
 // Una compra a un proveedor puede llevar insumos (suman stock de insumos y actualizan su costo)
@@ -236,6 +237,7 @@ router.post('/', upload.single('comprobante'), async (req, res) => {
     // ── Plata: gasto (contado) o cargo en la cuenta del proveedor (a cuenta) ──
     const comprobanteTxt = tipoComp !== 'sin_comprobante' ? ` (${tipoComp.replace('_', ' ')}${compra.nro_comprobante ? ' ' + compra.nro_comprobante : ''})` : ''
     if (d.condicion === 'contado') {
+      const caja_id = await cajaParaHoy(req, d.fecha, { transaction: t })
       for (const tipo of ['insumo', 'producto']) {
         const lista = renglones.filter(r => r.tipo === tipo)
         if (!lista.length) continue
@@ -247,6 +249,7 @@ router.post('/', upload.single('comprobante'), async (req, res) => {
           descripcion: `Compra #${compra.id}: ${detalle}${comprobanteTxt}`.slice(0, 500),
           monto, proveedor: cuenta.nombre, comprobante: compra.comprobante, metodo_pago: d.metodo_pago,
           es_factura: !!alic, alicuota_iva: alic, iva_monto: ivaIncluido(monto, alic), compra_id: compra.id,
+          caja_id, usuario,
         }, { transaction: t })
       }
     } else {

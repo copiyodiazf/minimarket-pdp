@@ -11,8 +11,9 @@ const Caja = sequelize.define('Caja', {
   // Arqueo: lo que realmente hay en caja al cerrar
   arqueo_efectivo:        { type: DataTypes.DECIMAL(12, 2), allowNull: true },
   arqueo_billetera:       { type: DataTypes.DECIMAL(12, 2), allowNull: true },
-  // Usuario que abrió la caja
+  // Usuario que abrió la caja (sale de la sesión). Cada usuario puede tener una sola caja abierta.
   usuario:         { type: DataTypes.STRING(100), allowNull: true },
+  cerrada_por:     { type: DataTypes.STRING(100), allowNull: true },
   nota_cierre:     { type: DataTypes.STRING(500), allowNull: true },
   estado:          { type: DataTypes.ENUM('abierta', 'cerrada'), defaultValue: 'abierta' },
 }, { tableName: 'cajas', freezeTableName: true, timestamps: true })

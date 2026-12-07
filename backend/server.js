@@ -38,6 +38,8 @@ import './models/MovimientoInsumo.js'
 import './models/Compra.js'
 import './models/CompraItem.js'
 import './models/CompraArchivo.js'
+import './models/GastoArchivo.js'
+import './models/Auditoria.js'
 import Usuario from './models/Usuario.js'
 
 // Rutas
@@ -239,6 +241,15 @@ async function start() {
       ['productos', 'precio_costo', 'DECIMAL(12,2) NULL'],
       ['gastos', 'compra_id', 'INT NULL'],
       ['movimientos_cuenta', 'compra_id', 'INT NULL'],
+      // Control (07/12/2026): quién vendió y en qué caja, quién cargó gastos y movimientos, cobros por caja, motivo de ajuste
+      ['ventas', 'usuario', 'VARCHAR(100) NULL'],
+      ['ventas', 'caja_id', 'INT NULL'],
+      ['cajas', 'cerrada_por', 'VARCHAR(100) NULL'],
+      ['movimientos_caja', 'usuario', 'VARCHAR(100) NULL'],
+      ['gastos', 'caja_id', 'INT NULL'],
+      ['gastos', 'usuario', 'VARCHAR(100) NULL'],
+      ['movimientos_cuenta', 'caja_id', 'INT NULL'],
+      ['ajustes_stock', 'motivo', 'VARCHAR(30) NULL'],
       // Catálogo de códigos de barras: de qué base viene cada producto (SEPA u Open Food Facts)
       ['catalogo_productos', 'fuente', "VARCHAR(10) NULL DEFAULT 'SEPA'"],
     ]) {

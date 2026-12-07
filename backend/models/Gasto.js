@@ -26,6 +26,8 @@ const Gasto = sequelize.define('Gasto', {
   alicuota_iva: { type: DataTypes.DECIMAL(5, 2), allowNull: true },  // 10.5, 21, 27
   iva_monto:    { type: DataTypes.DECIMAL(12, 2), allowNull: true },  // IVA calculado
   compra_id:    { type: DataTypes.INTEGER, allowNull: true },          // gasto generado por una compra (se maneja desde Compras)
+  caja_id:      { type: DataTypes.INTEGER, allowNull: true },          // caja de la que salió la plata (si se pagó ese día con caja abierta)
+  usuario:      { type: DataTypes.STRING(100), allowNull: true },      // quién lo cargó
 }, { tableName: 'gastos', timestamps: true })
 
 export default Gasto

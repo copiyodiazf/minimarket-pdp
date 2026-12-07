@@ -10,6 +10,7 @@ const MovimientoCaja = sequelize.define('MovimientoCaja', {
   monto:       { type: DataTypes.DECIMAL(12, 2), allowNull: false },
   medio:       { type: DataTypes.ENUM('efectivo', 'billetera'), allowNull: false, defaultValue: 'efectivo' },
   fecha:       { type: DataTypes.DATEONLY, allowNull: false, defaultValue: DataTypes.NOW },
+  usuario:     { type: DataTypes.STRING(100), allowNull: true },   // quién lo cargó
 }, { tableName: 'movimientos_caja', freezeTableName: true, timestamps: true })
 
 export default MovimientoCaja

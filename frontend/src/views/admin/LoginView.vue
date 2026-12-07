@@ -109,12 +109,8 @@ async function login() {
     localStorage.setItem('ceketo_token', data.token)
     localStorage.setItem('ceketo_admin', data.usuario)
     localStorage.setItem('ceketo_rol',   data.rol)
-    const destino = {
-      ventas: '/admin/ventas',
-      fabrica: '/admin/produccion',
-      contenido: '/admin/productos',   // si no, entra al dashboard y el router la rebota
-    }
-    router.push(destino[data.rol] || '/admin/dashboard')
+    // El administrador entra al dashboard; el cajero (y cualquier otro rol) directo a la caja
+    router.push(data.rol === 'admin' ? '/admin/dashboard' : '/admin/ventas')
   } catch (err) {
     error.value = err.response?.data?.error || 'Error al iniciar sesión'
   } finally {

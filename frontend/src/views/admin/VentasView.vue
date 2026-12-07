@@ -1,6 +1,13 @@
 <template>
   <div class="p-4 sm:p-6 lg:p-8 max-w-[1400px] mx-auto">
 
+    <!-- Sin caja abierta no se cobra: cada venta entra en la caja del cajero -->
+    <div v-if="cajaAbierta === false" role="alert"
+      class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-amber-300 bg-amber-50 px-5 py-3">
+      <p class="font-body text-sm text-amber-900"><b>No tenés la caja abierta.</b> Para cobrar, abrila primero: lo que cobres va a quedar en tu caja.</p>
+      <RouterLink to="/admin/caja" class="px-4 py-2 rounded-xl bg-amber-500 text-white font-body text-sm font-semibold hover:bg-amber-600">Abrir mi caja →</RouterLink>
+    </div>
+
     <!-- ══ Arriba: opciones ══ -->
     <header class="flex flex-wrap items-center justify-between gap-3 mb-4">
       <div class="min-w-0">
@@ -426,6 +433,7 @@
               <th scope="col" class="pb-3 pr-4 font-semibold">Hora</th>
               <th scope="col" class="pb-3 pr-4 font-semibold">Productos</th>
               <th scope="col" class="pb-3 pr-4 font-semibold">Pago</th>
+              <th scope="col" class="pb-3 pr-4 font-semibold">Cobró</th>
               <th scope="col" class="pb-3 text-right font-semibold">Total</th>
               <th scope="col" class="pb-3"><span class="sr-only">Acciones</span></th>
             </tr>
@@ -440,6 +448,7 @@
                 <span v-if="v.metodo_pago2" class="ml-1 px-2 py-0.5 rounded-full text-xs bg-teal/10 text-teal">+ {{ metodoLabel(v.metodo_pago2) }}</span>
                 <span v-if="!v.metodo_pago" class="text-gray-400">—</span>
               </td>
+              <td class="py-3 pr-4 text-xs text-gray-500 whitespace-nowrap">{{ (v.usuario || '—').split('@')[0] }}</td>
               <td class="py-3 text-right font-bold text-teal tabular-nums whitespace-nowrap">{{ pesos(v.total) }}</td>
               <td class="py-3 pl-4">
                 <div class="flex gap-2 justify-end">
@@ -668,10 +677,15 @@
       <div role="alertdialog" aria-modal="true" class="bg-white rounded-2xl p-6 w-full max-w-sm">
         <h2 class="font-display text-lg font-bold text-gray-900 mb-2">Anular venta #{{ ventaAAnular.id }}</h2>
         <p class="font-body text-sm text-gray-600 mb-1">Total: <b class="text-gray-900 tabular-nums">{{ pesos(ventaAAnular.total) }}</b></p>
-        <p class="font-body text-sm text-red-600 mb-6">Vuelve al stock lo de {{ ventaAAnular.items?.length || 0 }} producto(s). No se puede deshacer.</p>
+        <p class="font-body text-sm text-red-600 mb-4">Vuelve al stock lo de {{ ventaAAnular.items?.length || 0 }} producto(s). No se puede deshacer.</p>
+        <label class="block font-body text-sm font-medium text-gray-700 mb-1">¿Por qué se anula? *</label>
+        <textarea v-model="motivoAnulacion" rows="2" maxlength="300"
+          placeholder="Ej: el cliente se arrepintió, se cobró dos veces, error en el precio…"
+          class="w-full mb-1 px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 font-body text-sm focus:outline-none focus:border-red-400 resize-none"></textarea>
+        <p class="font-body text-xs text-gray-400 mb-5">Queda registrado quién la anuló, cuándo y por qué. El dueño lo ve en el cierre de caja.</p>
         <div class="flex gap-3">
           <button @click="ventaAAnular = null" class="flex-1 py-3 rounded-xl border border-gray-200 text-gray-600 font-body text-sm hover:border-gray-400">Cancelar</button>
-          <button @click="anularVenta" :disabled="anulando"
+          <button @click="anularVenta" :disabled="anulando || motivoAnulacion.trim().length < 3"
             class="flex-1 py-3 bg-red-600 text-white font-body text-sm font-semibold rounded-xl hover:bg-red-700 disabled:opacity-50">
             {{ anulando ? 'Anulando…' : 'Anular' }}</button>
         </div>
@@ -1370,6 +1384,7 @@ async function confirmarVenta() {
     cargarHistorial()
   } catch (err) {
     ventaErr.value = err.response?.data?.error || 'No se pudo registrar la venta. Probá de nuevo.'
+    if (/caja/i.test(ventaErr.value)) revisarCaja()
     cargarProductos()   // si fue por stock, la línea muestra el problema
   } finally {
     enviandoVenta.value = false
@@ -1427,6 +1442,7 @@ function teclaGlobal(e) {
 
 function alVolver() {
   if (document.visibilityState === 'visible' && Date.now() - ultimaCarga > 60_000) cargarProductos()
+  if (document.visibilityState === 'visible') revisarCaja()
 }
 
 // ── Impresora y tickets ─────────────────────────────────────────────────────
@@ -1519,6 +1535,13 @@ const historialVentas = ref([])
 const filtroFecha     = ref(hoy())
 const resumenHoy      = ref({ cantidad: 0, total: 0 })
 const anulando        = ref(false)
+const motivoAnulacion = ref('')
+watch(ventaAAnular, v => { if (v) motivoAnulacion.value = '' })
+// ¿Este usuario tiene su caja abierta? (null = todavía no se sabe)
+const cajaAbierta = ref(null)
+async function revisarCaja() {
+  try { cajaAbierta.value = !!(await axios.get('/api/caja/actual')).data } catch { /* sin conexión: no se muestra el aviso */ }
+}
 const editPago        = ref({ metodo_pago: '', metodo_pago2: '', monto_pago2: '', cuenta_id: '', error: '', guardando: false })
 
 const totalDia = computed(() => historialVentas.value.reduce((a, v) => a + (parseFloat(v.total) || 0), 0))
@@ -1603,7 +1626,8 @@ async function anularVenta() {
   if (!ventaAAnular.value) return
   anulando.value = true
   try {
-    await axios.delete(`/api/ventas/${ventaAAnular.value.id}`)
+    if (motivoAnulacion.value.trim().length < 3) { anulando.value = false; return mostrarAviso('Escribí por qué se anula la venta') }
+    await axios.delete(`/api/ventas/${ventaAAnular.value.id}`, { data: { motivo: motivoAnulacion.value.trim() } })
     ventaAAnular.value = null
     await Promise.all([cargarHistorial(), cargarProductos()])
     mostrarAviso('Venta anulada: lo vendido volvió al stock.', 'info')
@@ -1672,7 +1696,7 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', alVolver)
   consultaChica.addEventListener('change', alCambiarPantalla)
   enfocarBusqueda()
-  await Promise.all([cargarProductos(), cargarHistorial(), cargarClientesCta(), cargarMasVendidos()])
+  await Promise.all([cargarProductos(), cargarHistorial(), cargarClientesCta(), cargarMasVendidos(), revisarCaja()])
   // Reconectar la impresora si ya se había autorizado antes
   try {
     const devices = await navigator.usb?.getDevices()

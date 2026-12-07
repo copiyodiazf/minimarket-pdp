@@ -68,7 +68,6 @@
         <div class="bg-white border border-gray-200 rounded-2xl p-5">
           <p class="font-body text-xs text-gray-400 mb-1">Total ingresos</p>
           <p class="font-display text-2xl font-bold text-teal">${{ fmt(totalIngresos) }}</p>
-          <p v-if="kpis.total_envios > 0" class="font-body text-xs text-gray-400 mt-1">Productos ${{ fmt(kpis.total) }} + Envíos <span class="text-blue-500">${{ fmt(kpis.total_envios) }}</span></p>
         </div>
         <div class="bg-white border border-gray-200 rounded-2xl p-5">
           <p class="font-body text-xs text-gray-400 mb-1">Total gastos</p>
@@ -108,58 +107,31 @@
               <tr class="bg-gray-50 text-gray-400 text-xs border-b border-gray-200">
                 <th class="text-left px-4 py-3">#</th>
                 <th class="text-left px-4 py-3">Fecha</th>
-                <th class="text-left px-4 py-3">Origen</th>
-                <th class="text-left px-4 py-3">Cliente</th>
                 <th class="text-left px-4 py-3">Pago</th>
-                <th class="text-left px-4 py-3">Entrega</th>
                 <th class="text-left px-4 py-3">Observación</th>
                 <th class="text-right px-4 py-3">Desc.</th>
-                <th class="text-right px-4 py-3">Envío</th>
                 <th class="text-right px-4 py-3">Total</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-if="operaciones.length === 0"><td colspan="10" class="text-center py-12 text-gray-400">Sin datos</td></tr>
+              <tr v-if="operaciones.length === 0"><td colspan="6" class="text-center py-12 text-gray-400">Sin datos</td></tr>
               <tr v-for="op in operaciones" :key="op.id" class="border-b border-gray-100 hover:bg-gray-50"
                 :class="op.descuento > 0 ? 'bg-orange-50/30' : ''">
                 <td class="px-4 py-3 font-mono text-xs text-gray-400">{{ op.id }}</td>
                 <td class="px-4 py-3 text-xs text-gray-500">{{ formatFecha(op.fecha) }}</td>
-                <td class="px-4 py-3">
-                  <span class="px-2 py-0.5 rounded-full text-xs font-medium"
-                    :class="op.origen === 'Online' ? 'bg-blue-50 text-blue-600' : 'bg-gray-100 text-gray-600'">
-                    {{ op.origen }}
-                  </span>
-                </td>
-                <td class="px-4 py-3 text-gray-700">{{ op.cliente }}</td>
                 <td class="px-4 py-3 text-xs text-gray-500 capitalize">{{ metodoOp(op) }}</td>
-                <td class="px-4 py-3">
-                  <span class="px-2 py-0.5 rounded-full text-xs font-medium"
-                    :class="op.entrega === 'Delivery' ? 'bg-purple-50 text-purple-600' : 'bg-gray-100 text-gray-600'">
-                    {{ op.entrega }}
-                  </span>
-                </td>
                 <td class="px-4 py-3 text-xs text-gray-500 max-w-[160px] truncate">{{ op.nota || '—' }}</td>
                 <td class="px-4 py-3 text-right">
                   <span v-if="op.descuento > 0" class="px-2 py-0.5 rounded-full text-xs font-semibold bg-orange-100 text-orange-600">-{{ op.descuento }}%</span>
                   <span v-else class="text-gray-300 text-xs">—</span>
-                </td>
-                <td class="px-4 py-3 text-right text-xs text-blue-500">
-                  <span v-if="op.costo_envio > 0">${{ fmt(op.costo_envio) }}</span>
-                  <span v-else class="text-gray-300">—</span>
                 </td>
                 <td class="px-4 py-3 text-right font-bold text-teal">${{ fmt(op.total) }}</td>
               </tr>
             </tbody>
             <tfoot v-if="operaciones.length > 0">
               <tr class="bg-teal/10 border-t-2 border-teal/30">
-                <td colspan="8" class="px-4 py-3 font-semibold text-gray-700 text-sm">TOTAL</td>
-                <td class="px-4 py-3 text-right font-semibold text-blue-600 text-sm">${{ fmt(kpis.total_envios) }}</td>
+                <td colspan="5" class="px-4 py-3 font-semibold text-gray-700 text-sm">TOTAL</td>
                 <td class="px-4 py-3 text-right font-display font-bold text-teal text-base">${{ fmt(totalIngresos) }}</td>
-              </tr>
-              <tr v-if="kpis.total_envios > 0" class="bg-teal/5">
-                <td colspan="10" class="px-4 py-2 text-right text-xs text-gray-500">
-                  Productos ${{ fmt(kpis.total) }} + Envíos ${{ fmt(kpis.total_envios) }} = <b class="text-teal">${{ fmt(totalIngresos) }}</b>
-                </td>
               </tr>
             </tfoot>
           </table>
@@ -172,7 +144,6 @@
             <div class="bg-teal/10 border border-teal/30 rounded-2xl p-6 text-center">
               <p class="font-body text-sm text-gray-500 mb-1">↑ Ingresos totales</p>
               <p class="font-display text-3xl font-bold text-teal">${{ fmt(totalIngresos) }}</p>
-              <p v-if="kpis.total_envios > 0" class="font-body text-xs text-gray-400 mt-1">Productos ${{ fmt(kpis.total) }} · Envíos ${{ fmt(kpis.total_envios) }}</p>
               <p class="font-body text-xs text-gray-400 mt-1">{{ kpis.n_operaciones }} operaciones</p>
             </div>
             <div class="bg-red-50 border border-red-200 rounded-2xl p-6 text-center">
@@ -274,10 +245,6 @@
                   <span class="font-body text-sm text-gray-600">Unidades vendidas</span>
                   <span class="font-body font-bold text-gray-800">{{ kpis.unidades }}</span>
                 </div>
-                <div v-if="kpis.total_envios > 0" class="bg-blue-50 rounded-xl px-5 py-4 flex justify-between">
-                  <span class="font-body text-sm text-blue-600">Total costos de envío</span>
-                  <span class="font-body font-bold text-blue-700">${{ fmt(kpis.total_envios) }}</span>
-                </div>
               </div>
             </div>
           </div>
@@ -338,63 +305,6 @@
               </tr>
             </tfoot>
           </table>
-        </div>
-
-        <!-- ═══ TAB: PRODUCCIÓN ══════════════════════════════════════════════════ -->
-        <div v-if="tabActivo === 'produccion'" ref="tablaRef">
-          <div class="p-4 border-b border-gray-100 flex items-center gap-6">
-            <div class="bg-purple-50 border border-purple-100 rounded-xl px-5 py-3 text-center">
-              <p class="font-body text-xs text-gray-500">Lotes producidos</p>
-              <p class="font-display font-bold text-purple-700 text-xl">{{ lotes.length }}</p>
-            </div>
-            <div class="bg-purple-50 border border-purple-100 rounded-xl px-5 py-3 text-center">
-              <p class="font-body text-xs text-gray-500">Unidades totales</p>
-              <p class="font-display font-bold text-purple-700 text-xl">{{ totalUnidadesProducidas }}</p>
-            </div>
-          </div>
-
-          <!-- Resumen por producto -->
-          <div class="p-4 border-b border-gray-100">
-            <h3 class="font-body text-sm font-semibold text-gray-700 mb-3">Productos más producidos</h3>
-            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div v-for="p in produccionPorProducto.slice(0, 8)" :key="p.producto"
-                class="bg-gray-50 rounded-xl px-4 py-3">
-                <p class="font-body text-xs text-gray-500 truncate">{{ p.producto }}</p>
-                <p class="font-body text-sm font-bold text-gray-800">{{ p.cantidad }} u.</p>
-                <p class="font-body text-xs text-purple-500">{{ p.categoria }}</p>
-              </div>
-            </div>
-          </div>
-
-          <!-- Lotes detalle -->
-          <div class="overflow-x-auto">
-            <table class="w-full font-body text-sm">
-              <thead>
-                <tr class="bg-gray-50 text-gray-400 text-xs border-b border-gray-200">
-                  <th class="text-left px-4 py-3">Fecha</th>
-                  <th class="text-left px-4 py-3">Lote ID</th>
-                  <th class="text-left px-4 py-3">Productos</th>
-                  <th class="text-right px-4 py-3">Total unidades</th>
-                  <th class="text-left px-4 py-3">Nota</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-if="lotes.length === 0"><td colspan="5" class="text-center py-12 text-gray-400">Sin producción en el período</td></tr>
-                <tr v-for="(lote, i) in lotes" :key="lote.lote_id" class="border-b border-gray-100 hover:bg-gray-50"
-                  :class="i % 2 === 1 ? 'bg-gray-50/50' : ''">
-                  <td class="px-4 py-3 text-xs text-gray-500">{{ lote.fecha }}</td>
-                  <td class="px-4 py-3 font-mono text-xs text-purple-600">{{ lote.lote_id?.slice(0, 8) || '—' }}</td>
-                  <td class="px-4 py-3 text-xs text-gray-700">
-                    <span v-for="item in lote.items" :key="item.producto" class="mr-2">
-                      {{ item.producto }} ({{ item.cantidad }})
-                    </span>
-                  </td>
-                  <td class="px-4 py-3 text-right font-bold text-purple-700">{{ lote.total_unidades }}</td>
-                  <td class="px-4 py-3 text-xs text-gray-400">{{ lote.nota || '—' }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
         </div>
 
         <!-- ═══ TAB: STOCK ════════════════════════════════════════════════════════ -->
@@ -774,9 +684,6 @@ const gastosPorCategoria    = ref({})
 const gastosPorDia          = ref([])
 const totalGastos           = ref(0)
 const ivaTotal              = ref(0)
-const lotes                 = ref([])
-const produccionPorProducto = ref([])
-const totalUnidadesProducidas = ref(0)
 const stock                 = ref([])
 const stockValorCosto       = ref(0)
 const stockValorVenta       = ref(0)
@@ -797,7 +704,6 @@ const tabs = [
   { id: 'resultado',  label: '📊 Resultado' },
   { id: 'metodos',    label: '💳 Métodos de pago' },
   { id: 'gastos',     label: '💸 Gastos' },
-  { id: 'produccion', label: '🏭 Producción' },
   { id: 'stock',      label: '📦 Stock' },
   { id: 'caja',       label: '💵 Caja' },
   { id: 'detalle',    label: '🔍 Detalle productos' },
@@ -814,8 +720,8 @@ const productosFiltrados = computed(() =>
     : productos.value
 )
 
-const totalIngresos = computed(() => kpis.value.total_con_envios || 0) // productos + envíos (lo realmente cobrado)
-const resultadoNeto = computed(() => (kpis.value.total_con_envios || 0) - (totalGastos.value || 0))
+const totalIngresos = computed(() => kpis.value.total_con_envios || 0) // suma de los totales de las ventas (lo realmente cobrado)
+const resultadoNeto = computed(() => totalIngresos.value - (totalGastos.value || 0))
 
 const METODOS_DIGITALES_SET = new Set(['transferencia', 'qr', 'debito', 'credito'])
 
@@ -833,8 +739,7 @@ const movimientosUnificados = computed(() => {
     items.push({
       fecha: op.fecha,
       tipo: 'Venta',
-      origen: op.origen || '',
-      concepto: `Venta #${op.id}${op.cliente ? ' — ' + op.cliente : ''}`,
+      concepto: `Venta #${op.id}`,
       medio: labelMetodo(op.metodo_pago),
       ingreso: Number(op.total) || 0,
       egreso: 0,
@@ -904,6 +809,54 @@ function formatFechaCorta(f) {
   })
 }
 
+// El minimarket no tiene pedidos online, pero el servidor (heredado de la tienda web) los
+// sigue sumando a las ventas. Si llegara a mandar alguno (operaciones "P-…"), acá se
+// descarta y se recalculan los totales solo con las ventas de la caja.
+function sinPedidosOnline(v) {
+  const esPedido = id => String(id).startsWith('P-')
+  if (!(v.operaciones || []).some(op => esPedido(op.id))) return v
+
+  const filtrado    = !!(filtroCategoriaId.value || filtroProductoId.value)
+  const operaciones = v.operaciones.filter(op => !esPedido(op.id))
+  const detalle     = (v.detalle || []).filter(d => !esPedido(d.operacion_id))
+
+  const ventasPorMetodo = {}, diaMap = {}
+  for (const op of operaciones) {
+    const monto2 = !filtrado && op.metodo_pago2 && op.monto_pago2 ? Number(op.monto_pago2) : 0
+    const mp1    = op.metodo_pago && op.metodo_pago !== '—' ? op.metodo_pago : 'sin_metodo'
+    ventasPorMetodo[mp1] = (ventasPorMetodo[mp1] || 0) + op.total - monto2
+    if (monto2 > 0) ventasPorMetodo[op.metodo_pago2] = (ventasPorMetodo[op.metodo_pago2] || 0) + monto2
+    const dia = new Date(op.fecha).toLocaleString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }).slice(0, 10)
+    diaMap[dia] = (diaMap[dia] || 0) + op.total
+  }
+
+  const totalProductos = detalle.reduce((s, d) => s + d.subtotal, 0)
+  const pct = t => totalProductos > 0 ? parseFloat((t / totalProductos * 100).toFixed(1)) : 0
+  const resumenMap = {}, catMap = {}
+  for (const d of detalle) {
+    const key = d.codigo !== '—' ? d.codigo : d.producto
+    const r = resumenMap[key] ||= { categoria: d.categoria, producto: d.producto, codigo: d.codigo, cantidad: 0, total: 0, precio_unit: d.precio_unit }
+    r.cantidad += d.cantidad
+    r.total    += d.subtotal
+    catMap[d.categoria] = (catMap[d.categoria] || 0) + d.subtotal
+  }
+
+  return {
+    operaciones, detalle, ventasPorMetodo,
+    resumen:       Object.values(resumenMap).sort((a, b) => b.total - a.total).map(r => ({ ...r, pct: pct(r.total) })),
+    por_categoria: Object.entries(catMap).map(([categoria, total]) => ({ categoria, total, pct: pct(total) })).sort((a, b) => b.total - a.total),
+    por_dia:       Object.entries(diaMap).map(([dia, total]) => ({ dia, total })).sort((a, b) => a.dia.localeCompare(b.dia)),
+    kpis: {
+      total:            totalProductos,
+      total_con_envios: operaciones.reduce((s, op) => s + op.total, 0),
+      total_envios:     operaciones.reduce((s, op) => s + (op.costo_envio || 0), 0),
+      n_operaciones:    operaciones.length,
+      ticket_promedio:  operaciones.length ? Math.round(totalProductos / operaciones.length) : 0,
+      unidades:         detalle.reduce((s, d) => s + d.cantidad, 0),
+    },
+  }
+}
+
 // ── Carga ──────────────────────────────────────────────────────────────────
 async function cargar() {
   loading.value = true
@@ -922,7 +875,7 @@ async function cargar() {
 
     // Ventas — independiente de extras
     if (ventasResult.status === 'fulfilled') {
-      const v = ventasResult.value.data
+      const v = sinPedidosOnline(ventasResult.value.data)
       kpis.value            = v.kpis
       operaciones.value     = v.operaciones
       detalle.value         = v.detalle
@@ -942,9 +895,6 @@ async function cargar() {
       gastosPorDia.value            = e.gastosPorDia || []
       totalGastos.value             = e.totalGastos || 0
       ivaTotal.value                = e.ivaTotal || 0
-      lotes.value                   = e.lotes || []
-      produccionPorProducto.value   = e.produccionPorProducto || []
-      totalUnidadesProducidas.value  = e.totalUnidadesProducidas || 0
       stock.value                   = e.stock || []
       stockValorCosto.value         = e.stockValorCosto || 0
       stockValorVenta.value         = e.stockValorVenta || 0
@@ -1083,7 +1033,7 @@ async function exportarExcel() {
       por_categoria: por_categoria.value, por_dia: por_dia.value, ventasPorMetodo: ventasPorMetodo.value,
       gastos: gastos.value, gastosPorCategoria: gastosPorCategoria.value, gastosPorMedio: gastosPorMedio.value,
       gastosPorDia: gastosPorDia.value, totalGastos: totalGastos.value, ivaTotal: ivaTotal.value,
-      lotes: lotes.value, stock: stock.value, cajas: cajas.value, resumenMovimientos: resumenMovimientos.value,
+      stock: stock.value, cajas: cajas.value, resumenMovimientos: resumenMovimientos.value,
       compras: compras.value,
     })
   } catch (err) {
@@ -1139,9 +1089,7 @@ async function exportarPDF() {
     html += seccion('Resumen ejecutivo', tabla(
       ['Concepto', 'Valor'],
       [
-        ['Total ingresos (productos + envíos)', money(kpis.value.total_con_envios)],
-        ['— Productos (mercadería)', money(kpis.value.total)],
-        ['— Envíos cobrados', money(kpis.value.total_envios)],
+        ['Total ingresos', money(totalIngresos.value)],
         ['Total gastos', money(totalGastos.value)],
         ['— IVA discriminado (crédito fiscal)', money(ivaTotal.value)],
         ['Resultado neto', money(resultadoNeto.value)],
@@ -1168,16 +1116,14 @@ async function exportarPDF() {
 
     // Ventas
     html += seccion('Ventas', tabla(
-      ['#', 'Fecha', 'Origen', 'Cliente', 'Pago', 'Entrega', 'Desc.', 'Envío', 'Total'],
+      ['#', 'Fecha', 'Pago', 'Observación', 'Desc.', 'Total'],
       operaciones.value.map(op => [
-        op.id, formatFechaCorta(op.fecha), op.origen, op.cliente || '—',
-        metodoOp(op), op.entrega,
+        op.id, formatFechaCorta(op.fecha), metodoOp(op), op.nota || '—',
         op.descuento > 0 ? `-${op.descuento}%` : '—',
-        op.costo_envio > 0 ? money(op.costo_envio) : '—',
         money(op.total),
       ]),
-      { aligns: ['left', 'left', 'left', 'left', 'left', 'left', 'right', 'right', 'right'],
-        foot: ['', '', '', '', '', 'Productos ' + money(kpis.value.total), 'TOTAL', money(kpis.value.total_envios), money(kpis.value.total_con_envios)] }
+      { aligns: ['left', 'left', 'left', 'left', 'right', 'right'],
+        foot: ['', '', '', '', 'TOTAL', money(totalIngresos.value)] }
     ))
 
     // Detalle de items vendidos
@@ -1214,7 +1160,7 @@ async function exportarPDF() {
 
     // Resultado (P&L) y métodos de pago
     const metodoRows = Object.entries(ventasPorMetodo.value).map(([m, v]) =>
-      [labelMetodo(m), money(v), (kpis.value.total_con_envios > 0 ? Math.round(v / kpis.value.total_con_envios * 100) : 0) + '%'])
+      [labelMetodo(m), money(v), (totalIngresos.value > 0 ? Math.round(v / totalIngresos.value * 100) : 0) + '%'])
     const gastoCatRows = Object.entries(gastosPorCategoria.value).map(([c, d]) =>
       [c, money(d.total), (totalGastos.value > 0 ? Math.round(d.total / totalGastos.value * 100) : 0) + '%'])
     html += seccion('Resultado (P&L) y métodos de pago',
@@ -1229,42 +1175,11 @@ async function exportarPDF() {
         </div>
       </div>
       <table style="width:55%;border-collapse:collapse;margin-top:8px">
-        <tr><td style="${TFOOT}">Ingresos (productos + envíos)</td><td style="${TFOOT};text-align:right">${money(kpis.value.total_con_envios)}</td></tr>
+        <tr><td style="${TFOOT}">Ingresos</td><td style="${TFOOT};text-align:right">${money(totalIngresos.value)}</td></tr>
         <tr><td style="${TFOOT}">Gastos</td><td style="${TFOOT};text-align:right">-${money(totalGastos.value)}</td></tr>
         <tr><td style="${TFOOT}">Resultado neto</td><td style="${TFOOT};text-align:right">${money(resultadoNeto.value)}</td></tr>
       </table>`
     )
-
-    // Producción
-    if (lotes.value.length) {
-      // Un producto por fila, agrupado por día (con el total de cada día)
-      const DIAS_SEM = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
-      const porDia = {}
-      for (const l of lotes.value) {
-        const f = String(l.fecha).slice(0, 10)
-        const d = porDia[f] ||= {}
-        for (const it of l.items || []) {
-          const k = `${it.categoria || ''}|${it.producto}`
-          d[k] = d[k] || { categoria: it.categoria || '—', producto: it.producto, cantidad: 0 }
-          d[k].cantidad += Number(it.cantidad) || 0
-        }
-      }
-      const filasProd = []
-      for (const f of Object.keys(porDia).sort()) {
-        const items = Object.values(porDia[f]).sort((a, b) => a.categoria.localeCompare(b.categoria) || a.producto.localeCompare(b.producto))
-        const tot = items.reduce((a, it) => a + it.cantidad, 0)
-        const dia = `${DIAS_SEM[new Date(f + 'T12:00:00Z').getUTCDay()]} ${f.split('-').reverse().join('/')}`
-        filasProd.push([`<b style="color:#885784">${dia}</b>`, '', '', ''])
-        items.forEach(it => filasProd.push(['', it.categoria, it.producto, it.cantidad]))
-        filasProd.push(['', '', `<b>Total del día</b>`, `<b>${tot}</b>`])
-      }
-      html += seccion('Producción', tabla(
-        ['Día', 'Categoría', 'Producto', 'Cantidad'],
-        filasProd,
-        { aligns: ['left', 'left', 'left', 'right'],
-          foot: ['', '', 'TOTAL DEL PERÍODO', totalUnidadesProducidas.value] }
-      ))
-    }
 
     // Stock valorizado
     if (stock.value.length) {
@@ -1314,7 +1229,7 @@ async function exportarPDF() {
 
     await html2pdf().set({
       margin: [8, 8, 10, 8],
-      filename: `ceketo_reporte_completo_${hoy.replace(/\//g, '-')}.pdf`,
+      filename: `minimarket-pdp-reporte-${hoy.replace(/\//g, '-')}.pdf`,
       image: { type: 'jpeg', quality: 0.98 },
       html2canvas: { scale: 2, useCORS: true },
       jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },

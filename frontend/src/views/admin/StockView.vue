@@ -21,6 +21,31 @@
       </div>
     </div>
 
+    <!-- Ajustes del mes por motivo -->
+    <div class="bg-white border border-gray-200 rounded-2xl p-5 mb-6">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <div>
+          <h2 class="font-display text-lg font-bold text-gray-900">Ajustes de stock por motivo</h2>
+          <p class="font-body text-xs text-gray-400">Lo que salió del stock sin venderse: cuántas unidades y cuánto representa al costo.</p>
+        </div>
+        <input v-model="mesAjustes" type="month" @change="cargarResumenAjustes"
+          class="px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 font-body text-sm focus:outline-none focus:border-teal" />
+      </div>
+      <div v-if="!resumenAjustes.filas.length" class="font-body text-sm text-gray-400 py-2">No hubo ajustes en este mes.</div>
+      <div v-else class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div v-for="f in resumenAjustes.filas" :key="f.motivo" class="rounded-xl border border-gray-100 bg-gray-50 p-3">
+          <p class="font-body text-xs text-gray-500">{{ resumenAjustes.motivos[f.motivo] || 'Sin motivo (anteriores)' }}</p>
+          <p class="font-display text-xl font-bold" :class="f.valor_menos > 0 ? 'text-red-500' : 'text-gray-700'">
+            {{ f.valor_menos > 0 ? '−$' + Math.round(f.valor_menos).toLocaleString('es-AR') : '$0' }}
+          </p>
+          <p class="font-body text-[11px] text-gray-400">
+            {{ f.unidades_menos }} u. menos<template v-if="f.unidades_mas"> · {{ f.unidades_mas }} u. más</template> · {{ f.ajustes }} ajuste{{ f.ajustes === 1 ? '' : 's' }}
+            <template v-if="f.sin_costo"> · {{ f.sin_costo }} sin costo (se tomó el precio)</template>
+          </p>
+        </div>
+      </div>
+    </div>
+
     <!-- Filtros -->
     <div class="flex flex-wrap gap-3 mb-6">
       <button
@@ -135,12 +160,23 @@
         </div>
 
         <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1 font-body">Observación (opcional)</label>
+          <label class="block text-sm font-medium text-gray-700 mb-1 font-body">Motivo *</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button v-for="(txt, k) in motivosAjuste" :key="k" type="button" @click="ajusteForm.motivo = k"
+              class="px-3 py-2 rounded-xl border-2 text-left font-body text-xs font-semibold transition-colors"
+              :class="ajusteForm.motivo === k ? 'border-teal bg-teal/10 text-teal' : 'border-gray-200 bg-gray-50 text-gray-600 hover:border-gray-300'">
+              {{ txt }}
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1 font-body">Observación {{ ajusteForm.motivo === 'otro' ? '*' : '(opcional)' }}</label>
           <textarea
             v-model="ajusteForm.observacion"
             rows="2"
             class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-gray-900 font-body text-sm focus:outline-none focus:border-teal resize-none"
-            placeholder="Ej: conteo físico, devolución, etc."
+            :placeholder="ajusteForm.motivo === 'consumo_interno' ? 'Ej: aguas para los árbitros del torneo' : 'Ej: se cayó una caja, vencía el 05/12…'"
           ></textarea>
         </div>
       </div>
@@ -152,7 +188,7 @@
         >Cancelar</button>
         <button
           @click="guardarAjuste"
-          :disabled="ajusteForm.stock_nuevo === '' || guardandoAjuste"
+          :disabled="ajusteForm.stock_nuevo === '' || !ajusteForm.motivo || guardandoAjuste"
           class="flex-1 px-4 py-2.5 rounded-xl bg-teal text-white font-body text-sm font-medium hover:bg-teal/80 transition-colors disabled:opacity-40"
         >{{ guardandoAjuste ? 'Guardando...' : 'Guardar ajuste' }}</button>
       </div>
@@ -183,7 +219,7 @@
               <th class="text-center py-2 px-3">Nuevo</th>
               <th class="text-center py-2 px-3">Dif.</th>
               <th class="text-left py-2 px-3">Quién</th>
-              <th class="text-left py-2 px-3">Obs.</th>
+              <th class="text-left py-2 px-3">Motivo</th>
             </tr>
           </thead>
           <tbody>
@@ -196,7 +232,10 @@
                 {{ a.diferencia > 0 ? '+' : '' }}{{ a.diferencia }}
               </td>
               <td class="py-2 px-3 text-gray-600 text-xs whitespace-nowrap">{{ a.usuario ? a.usuario.split('@')[0] : '—' }}</td>
-              <td class="py-2 px-3 text-gray-500 text-xs">{{ a.observacion || '—' }}</td>
+              <td class="py-2 px-3 text-gray-500 text-xs">
+                <span class="font-semibold text-gray-700">{{ motivosAjuste[a.motivo] || '—' }}</span>
+                <span v-if="a.observacion" class="block">{{ a.observacion }}</span>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -218,7 +257,18 @@ const busqueda         = ref('')
 const modalAjuste     = ref(false)
 const productoAjuste  = ref(null)
 const guardandoAjuste = ref(false)
-const ajusteForm      = ref({ stock_nuevo: '', observacion: '' })
+const ajusteForm      = ref({ stock_nuevo: '', observacion: '', motivo: '' })
+const motivosAjuste   = ref({})
+const mesAjustes      = ref(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).slice(0, 7))
+const resumenAjustes  = ref({ filas: [], motivos: {} })
+async function cargarResumenAjustes() {
+  try {
+    const [y, m] = mesAjustes.value.split('-').map(Number)
+    const ultimo = new Date(Date.UTC(y, m, 0)).getUTCDate()
+    const { data } = await axios.get('/api/productos/ajustes/resumen', { params: { desde: `${mesAjustes.value}-01`, hasta: `${mesAjustes.value}-${String(ultimo).padStart(2, '0')}` } })
+    resumenAjustes.value = data
+  } catch { /* si falla, la tabla de stock igual se usa */ }
+}
 
 // Historial
 const modalHistorial    = ref(false)
@@ -248,17 +298,20 @@ const productosFiltrados = computed(() => {
 
 function abrirAjuste(p) {
   productoAjuste.value = { ...p }
-  ajusteForm.value = { stock_nuevo: p.stock, observacion: '' }
+  ajusteForm.value = { stock_nuevo: p.stock, observacion: '', motivo: '' }
   modalAjuste.value = true
 }
 
 async function guardarAjuste() {
   if (ajusteForm.value.stock_nuevo === '' || guardandoAjuste.value) return
+  if (!ajusteForm.value.motivo) return alert('Elegí el motivo del ajuste')
+  if (ajusteForm.value.motivo === 'otro' && !ajusteForm.value.observacion?.trim()) return alert('Con "Otro", escribí qué pasó')
   guardandoAjuste.value = true
   try {
     const { data } = await axios.put(`/api/productos/${productoAjuste.value.id}/ajuste-stock`, {
       stock_nuevo: Number(ajusteForm.value.stock_nuevo),
       observacion: ajusteForm.value.observacion || null,
+      motivo: ajusteForm.value.motivo,
     })
     // Actualizar stock en lista local
     const idx = productos.value.findIndex(p => p.id === productoAjuste.value.id)
@@ -449,6 +502,8 @@ function descargarExcel() {
 }
 
 onMounted(async () => {
+  axios.get('/api/productos/motivos-ajuste').then(r => { motivosAjuste.value = r.data }).catch(() => {})
+  cargarResumenAjustes()
   const { data } = await axios.get('/api/productos?limit=5000')
   productos.value = data
 })

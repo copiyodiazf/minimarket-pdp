@@ -14,6 +14,9 @@ const Venta = sequelize.define('Venta', {
   costo_envio:  { type: DataTypes.DECIMAL(10, 2), defaultValue: 0 },
   // Encargos: seña que ya se cobró antes (en otra venta) y se descuenta del total de esta
   sena_aplicada: { type: DataTypes.DECIMAL(10, 2), defaultValue: 0 },
+  // Quién cobró y en qué caja (turno). Las ventas cargadas con fecha de otro día no van a ninguna caja.
+  usuario:      { type: DataTypes.STRING(100), allowNull: true },
+  caja_id:      { type: DataTypes.INTEGER, allowNull: true },
 }, { tableName: 'ventas', timestamps: false })
 
 export default Venta

@@ -9,7 +9,7 @@
     <!-- ── Cambiar contraseña ───────────────────────────────────────── -->
     <div class="bg-white border border-gray-200 rounded-2xl p-6">
       <h2 class="font-display text-lg font-semibold text-gray-900 mb-1">🔑 Cambiar contraseña</h2>
-      <p class="font-body text-xs text-gray-400 mb-5">Usuario: <strong>{{ usuarioActual }}</strong> · Rol: {{ rolActual }}</p>
+      <p class="font-body text-xs text-gray-400 mb-5">Usuario: <strong>{{ usuarioActual }}</strong> · Rol: {{ nombreRol(rolActual) }}</p>
 
       <div class="space-y-4">
         <div>
@@ -56,7 +56,7 @@
       <div class="flex items-center justify-between mb-5">
         <div>
           <h2 class="font-display text-lg font-semibold text-gray-900">👥 Usuarios del sistema</h2>
-          <p class="font-body text-xs text-gray-400 mt-0.5">Roles: admin · fabrica · ventas · contenido</p>
+          <p class="font-body text-xs text-gray-400 mt-0.5">Roles: Administrador · Cajero</p>
         </div>
         <button
           @click="abrirModalUsuario()"
@@ -74,7 +74,7 @@
           <div>
             <p class="font-body text-sm font-semibold text-gray-900">{{ u.usuario }}</p>
             <p class="font-body text-xs text-gray-400">
-              <span class="capitalize">{{ u.rol }}</span>
+              <span>{{ nombreRol(u.rol) }}</span>
               <span v-if="!u.activo" class="ml-2 text-red-400">· inactivo</span>
             </p>
           </div>
@@ -112,11 +112,11 @@
         <div>
           <label class="block font-body text-sm text-gray-500 mb-1.5">Rol</label>
           <div class="grid grid-cols-2 gap-2">
-            <button v-for="r in ['admin','fabrica','ventas','contenido']" :key="r"
+            <button v-for="r in Object.keys(ROLES)" :key="r"
               @click="uForm.rol = r"
-              class="py-2 rounded-xl border-2 font-body text-sm capitalize transition-all"
+              class="py-2 rounded-xl border-2 font-body text-sm transition-all"
               :class="uForm.rol === r ? 'bg-teal border-teal text-white' : 'border-gray-200 text-gray-500 hover:border-teal/50'"
-            >{{ r }}</button>
+            >{{ ROLES[r] }}</button>
           </div>
         </div>
 
@@ -157,6 +157,10 @@ import axios from 'axios'
 
 const usuarioActual = localStorage.getItem('ceketo_admin') || ''
 const rolActual     = localStorage.getItem('ceketo_rol') || 'admin'
+
+// Roles del minimarket: el valor es el que guarda el servidor, el texto es el que se muestra
+const ROLES = { admin: 'Administrador', ventas: 'Cajero' }
+const nombreRol = r => ROLES[r] || r
 
 // ── Cambiar contraseña ──────────────────────────────────────────
 const pass          = ref({ nueva: '', confirmar: '' })
@@ -213,10 +217,10 @@ function abrirModalUsuario(u = null) {
 async function guardarUsuario() {
   if (!uForm.value.usuario) { uError.value = 'El nombre de usuario es obligatorio'; return }
   if (!editandoUsuario.value && !uForm.value.password) { uError.value = 'La contraseña es obligatoria para usuarios nuevos'; return }
-  // Cambiar el rol de alguien cambia qué puede ver (así el usuario "admin" quedó como "contenido" sin querer)
+  // Cambiar el rol de alguien cambia lo que puede hacer en el sistema: se pide confirmación
   const rolAntes = editandoUsuario.value?.rol
   if (rolAntes && rolAntes !== uForm.value.rol &&
-      !confirm(`¿Cambiar el rol de ${uForm.value.usuario} de "${rolAntes}" a "${uForm.value.rol}"?\n\nVa a ver solo los módulos de ese rol.`)) return
+      !confirm(`¿Cambiar el rol de ${uForm.value.usuario} de "${nombreRol(rolAntes)}" a "${nombreRol(uForm.value.rol)}"?\n\nCambia lo que puede hacer en el sistema.`)) return
   guardandoUsuario.value = true
   uError.value = ''
   try {

@@ -2,7 +2,7 @@
   <div class="p-8">
     <div class="mb-8">
       <h1 class="font-display text-3xl font-bold text-gray-900">Movimientos de Stock</h1>
-      <p class="font-body text-gray-500 mt-1">Historial unificado de entradas (producción) y salidas (ventas)</p>
+      <p class="font-body text-gray-500 mt-1">Historial unificado de entradas (ingresos de mercadería) y salidas (ventas)</p>
     </div>
 
     <!-- Filtros -->
@@ -103,7 +103,7 @@
                 <p class="text-gray-900">{{ m.producto?.nombre }}</p>
                 <p class="text-gray-400 font-mono text-xs">{{ m.producto?.codigo }}</p>
               </td>
-              <td class="px-5 py-3 text-gray-500 text-xs">{{ m.referencia }}</td>
+              <td class="px-5 py-3 text-gray-500 text-xs">{{ referenciaTxt(m) }}</td>
               <td class="px-5 py-3 text-right font-bold"
                 :class="m.tipo === 'entrada' ? 'text-teal' : 'text-ck-naranja-t'">
                 {{ m.tipo === 'entrada' ? '+' : '-' }}{{ m.cantidad }}
@@ -157,6 +157,14 @@ const movimientosFiltrados = computed(() =>
   movimientos.value.filter(m => filtroTipo.value === 'todos' || m.tipo === filtroTipo.value)
 )
 
+// El servidor (heredado de CEKETO) arma "Venta #12 (local)" y "Producción": en el minimarket
+// todas las ventas son de la caja y las entradas son ingresos de mercadería
+function referenciaTxt(m) {
+  const r = String(m.referencia || '')
+  if (r === 'Producción') return 'Ingreso de mercadería'
+  return r.replace(/ \((local|online)\)$/, '')
+}
+
 function formatFecha(m) {
   if (!m.fecha) return '—'
   const f = String(m.fecha)
@@ -203,21 +211,21 @@ function exportarExcel() {
     m.producto?.categoria?.nombre || '',
     m.producto?.codigo || '',
     m.producto?.nombre || '',
-    m.referencia,
+    referenciaTxt(m),
     (m.tipo === 'entrada' ? '+' : '-') + m.cantidad,
   ])
   const ws = XLSX.utils.aoa_to_sheet([h, ...rows])
   ws['!cols'] = [14, 9, 22, 10, 28, 16, 9].map(w => ({ wch: w }))
   XLSX.utils.book_append_sheet(wb, ws, 'Movimientos')
   const hoy = new Date().toLocaleDateString('es-AR').replace(/\//g, '-')
-  XLSX.writeFile(wb, `ceketo_movimientos_${hoy}.xlsx`)
+  XLSX.writeFile(wb, `minimarket-pdp-movimientos-${hoy}.xlsx`)
 }
 
 function exportarPDF() {
   const hoy = new Date().toLocaleDateString('es-AR')
   const opt = {
     margin:      [10, 8, 10, 8],
-    filename:    `ceketo_movimientos_${hoy.replace(/\//g, '-')}.pdf`,
+    filename:    `minimarket-pdp-movimientos-${hoy.replace(/\//g, '-')}.pdf`,
     image:       { type: 'jpeg', quality: 0.98 },
     html2canvas: { scale: 2, useCORS: true },
     jsPDF:       { unit: 'mm', format: 'a4', orientation: 'landscape' },
@@ -242,14 +250,14 @@ function exportarCSV() {
     m.producto?.categoria?.nombre || '',
     m.producto?.codigo || '',
     m.producto?.nombre || '',
-    m.referencia,
+    referenciaTxt(m),
     (m.tipo === 'entrada' ? '+' : '-') + m.cantidad,
   ])
   const csv  = [headers, ...rows].map(r => r.join(';')).join('\n')
   const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' })
   const url  = URL.createObjectURL(blob)
   const a    = document.createElement('a')
-  a.href = url; a.download = 'ceketo_movimientos.csv'; a.click()
+  a.href = url; a.download = 'minimarket-pdp-movimientos.csv'; a.click()
   URL.revokeObjectURL(url)
 }
 

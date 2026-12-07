@@ -105,7 +105,7 @@ const sidebarOpen    = ref(false)
 const usuarioActual = localStorage.getItem('ceketo_admin') || ''
 const rolActual     = localStorage.getItem('ceketo_rol') || 'admin'
 
-const rolLabel = { admin: 'Admin', fabrica: 'Fábrica', ventas: 'Cajero', contenido: 'Contenido' }[rolActual] || 'Admin'
+const rolLabel = { admin: 'Administrador', fabrica: 'Fábrica', ventas: 'Cajero', contenido: 'Contenido' }[rolActual] || 'Admin'
 
 const ALL_LINKS = [
   { to: '/admin/dashboard',  icon: '📊', label: 'Dashboard',      roles: ['admin', 'ventas'] },

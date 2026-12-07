@@ -4,7 +4,22 @@
     <!-- Header -->
     <div class="mb-8">
       <h1 class="font-display text-3xl font-bold text-gray-900">Control de Caja</h1>
-      <p class="font-body text-gray-500 mt-1">Apertura, movimientos y arqueo del turno</p>
+      <p class="font-body text-gray-500 mt-1">Cada cajero abre, maneja y cierra su propia caja. Para cobrar hay que tener la caja abierta.</p>
+    </div>
+
+    <!-- Todas las cajas abiertas ahora (una por cajero) -->
+    <div v-if="!cargando && otrasAbiertas.length" class="mb-6 bg-white border border-gray-200 rounded-2xl p-5">
+      <h2 class="font-display text-base font-semibold text-gray-900 mb-3">Otras cajas abiertas ahora</h2>
+      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <button v-for="a in otrasAbiertas" :key="a.caja.id" @click="verHistorialDetalle(a.caja)"
+          class="text-left bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 hover:border-teal transition-colors">
+          <p class="font-body text-sm font-semibold text-gray-900">{{ nombreCorto(a.caja.usuario) }}</p>
+          <p class="font-body text-xs text-gray-400">Desde {{ formatFechaHora(a.caja.fecha_apertura) }}</p>
+          <p class="font-body text-xs text-gray-600 mt-1">{{ a.ventas }} venta{{ a.ventas === 1 ? '' : 's' }} · ${{ Math.round(a.totalVentas).toLocaleString('es-AR') }}
+            · efectivo ${{ Math.round(a.saldoTeorico).toLocaleString('es-AR') }}</p>
+          <p v-if="a.anuladas" class="font-body text-xs text-red-500 mt-0.5">⚠️ {{ a.anuladas }} anulación{{ a.anuladas === 1 ? '' : 'es' }} o borrado{{ a.anuladas === 1 ? '' : 's' }}</p>
+        </button>
+      </div>
     </div>
 
     <!-- Loading -->
@@ -16,8 +31,8 @@
     <div v-else-if="!cajaActual" class="max-w-md mx-auto mt-12">
       <div class="bg-white border border-gray-200 rounded-2xl p-8 text-center">
         <div class="text-5xl mb-4">🏧</div>
-        <h2 class="font-display text-2xl font-bold text-gray-900 mb-2">No hay caja abierta</h2>
-        <p class="font-body text-gray-500 mb-8">Ingresá el efectivo inicial para comenzar el turno</p>
+        <h2 class="font-display text-2xl font-bold text-gray-900 mb-2">No tenés una caja abierta</h2>
+        <p class="font-body text-gray-500 mb-8">Contá el efectivo con el que arrancás y abrí tu caja. Las ventas que cobres van a quedar en ella.</p>
 
         <div class="text-left space-y-4">
           <div>
@@ -43,16 +58,7 @@
             />
             <p class="font-body text-xs text-gray-400 mt-1">Saldo actual en Mercado Pago / cuenta bancaria</p>
           </div>
-          <div>
-            <label class="block font-body text-sm text-gray-500 mb-2">Responsable (opcional)</label>
-            <input
-              v-model="apertura.usuario"
-              type="text"
-              placeholder="Nombre del operador"
-              class="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 text-gray-800 font-body
-                     focus:outline-none focus:border-teal transition-colors"
-            />
-          </div>
+          <p class="font-body text-xs text-gray-400">La caja queda a nombre de <b class="text-gray-600">{{ usuarioActual || 'tu usuario' }}</b>.</p>
           <button
             @click="abrirCaja"
             :disabled="abriendo"
@@ -79,9 +85,9 @@
       <!-- Banner de caja abierta -->
       <div class="bg-teal/10 border border-teal/30 rounded-2xl px-6 py-4 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p class="font-body text-sm text-gray-500">Caja abierta desde</p>
+          <p class="font-body text-sm text-gray-500">Tu caja está abierta desde</p>
           <p class="font-display text-lg font-bold text-gray-900">{{ formatFechaHora(cajaActual.caja.fecha_apertura) }}</p>
-          <p v-if="cajaActual.caja.usuario" class="font-body text-xs text-gray-400">{{ cajaActual.caja.usuario }}</p>
+          <p class="font-body text-xs text-gray-400">Caja #{{ cajaActual.caja.id }} · {{ cajaActual.caja.usuario }} · {{ cajaActual.ventas }} venta{{ cajaActual.ventas === 1 ? '' : 's' }}</p>
         </div>
         <div class="text-right">
           <p class="font-body text-xs text-gray-400 mb-0.5">Saldo inicial</p>
@@ -101,6 +107,40 @@
           <div class="bg-teal/10 border border-teal/30 rounded-xl px-4 py-3 col-span-2 sm:col-span-1">
             <p class="font-body text-xs text-gray-500 mb-1">Total ventas</p>
             <p class="font-display font-bold text-teal text-base">${{ cajaActual.totalVentas.toLocaleString('es-AR') }}</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cobros de deudas de clientes (fiado): aparte de las ventas, para no contar dos veces -->
+      <div v-if="cajaActual.totalCobros > 0">
+        <h2 class="font-display text-lg font-semibold text-gray-900 mb-1">Cobros de fiado</h2>
+        <p class="font-body text-xs text-gray-400 mb-3">Deudas de clientes que se cobraron en esta caja. No son ventas nuevas: la venta a cuenta ya se contó el día que se hizo.</p>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div v-for="(monto, metodo) in cajaActual.cobrosPorMetodo" :key="metodo" class="bg-amber-50 border border-amber-100 rounded-xl px-4 py-3">
+            <p class="font-body text-xs text-gray-400 mb-1">{{ metodoLabel(metodo) }}</p>
+            <p class="font-display font-bold text-amber-700 text-base">+${{ monto.toLocaleString('es-AR') }}</p>
+          </div>
+          <div class="bg-amber-100 border border-amber-200 rounded-xl px-4 py-3">
+            <p class="font-body text-xs text-gray-500 mb-1">Total cobrado</p>
+            <p class="font-display font-bold text-amber-800 text-base">+${{ cajaActual.totalCobros.toLocaleString('es-AR') }}</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Anulaciones y borrados del turno -->
+      <div v-if="cajaActual.anulaciones?.length" class="bg-red-50 border border-red-200 rounded-2xl p-5">
+        <h2 class="font-display text-lg font-semibold text-red-700 mb-1">⚠️ Anulaciones y cambios en este turno</h2>
+        <p class="font-body text-xs text-red-500 mb-3">Quedan registrados con quién, cuándo y por qué. Revisalos antes de cerrar.</p>
+        <div class="space-y-2">
+          <div v-for="a in cajaActual.anulaciones" :key="a.id" class="bg-white rounded-xl px-4 py-3 font-body text-sm">
+            <div class="flex flex-wrap justify-between gap-2">
+              <span class="font-semibold text-gray-900">{{ textoAccion(a) }}</span>
+              <span class="text-gray-400 text-xs">{{ formatHora(a.createdAt) }} · {{ nombreCorto(a.usuario) }}</span>
+            </div>
+            <p v-if="a.motivo" class="text-gray-600 text-xs mt-0.5">Motivo: {{ a.motivo }}</p>
+            <p v-if="a.accion === 'venta_anulada' && a.detalle?.items" class="text-gray-400 text-xs mt-0.5">
+              {{ a.detalle.items.map(i => `${i.cantidad}× ${i.nombre || 'producto #' + i.producto_id}`).join(', ') }}
+            </p>
           </div>
         </div>
       </div>
@@ -141,7 +181,7 @@
               </span>
               <div>
                 <p class="font-body text-sm text-gray-900">{{ m.concepto }}</p>
-                <p class="font-body text-xs text-gray-400">{{ m.tipo }} · {{ m.medio === 'billetera' ? '📲 Billetera' : '💵 Efectivo' }} · {{ formatFecha(m.fecha) }}</p>
+                <p class="font-body text-xs text-gray-400">{{ m.tipo }} · {{ m.medio === 'billetera' ? '📲 Billetera' : '💵 Efectivo' }} · {{ formatFecha(m.fecha) }}<template v-if="m.usuario"> · {{ nombreCorto(m.usuario) }}</template></p>
               </div>
             </div>
             <div class="flex items-center gap-3">
@@ -199,6 +239,10 @@
               <span>Ventas en efectivo</span>
               <span>+${{ (cajaActual.ventasPorMetodo['efectivo'] || 0).toLocaleString('es-AR') }}</span>
             </div>
+            <div v-if="(cajaActual.cobrosPorMetodo?.efectivo || 0) > 0" class="flex justify-between text-amber-700">
+              <span>Cobros de fiado en efectivo</span>
+              <span>+${{ cajaActual.cobrosPorMetodo.efectivo.toLocaleString('es-AR') }}</span>
+            </div>
             <div v-if="(cajaActual.gastosPorMetodo['efectivo'] || 0) > 0" class="flex justify-between text-red-400">
               <span>Gastos en efectivo</span>
               <span>-${{ cajaActual.gastosPorMetodo['efectivo'].toLocaleString('es-AR') }}</span>
@@ -232,13 +276,13 @@
               <span>+${{ (cajaActual.billeteraVentas || 0).toLocaleString('es-AR') }}</span>
             </div>
             <!-- Desglose por método -->
-            <div v-for="m in ['transferencia','qr','debito','credito']" :key="m"
-              v-if="(cajaActual.ventasPorMetodo[m] || 0) > 0"
-              class="flex justify-between text-gray-400 text-xs pl-4"
-            >
-              <span>{{ metodoLabel(m) }}</span>
-              <span>${{ cajaActual.ventasPorMetodo[m].toLocaleString('es-AR') }}</span>
-            </div>
+            <template v-for="m in ['transferencia','qr','debito','credito']" :key="m">
+              <div v-if="((cajaActual.ventasPorMetodo[m] || 0) + (cajaActual.cobrosPorMetodo?.[m] || 0)) > 0"
+                class="flex justify-between text-gray-400 text-xs pl-4">
+                <span>{{ metodoLabel(m) }}<template v-if="cajaActual.cobrosPorMetodo?.[m]"> (incluye fiado ${{ cajaActual.cobrosPorMetodo[m].toLocaleString('es-AR') }})</template></span>
+                <span>${{ ((cajaActual.ventasPorMetodo[m] || 0) + (cajaActual.cobrosPorMetodo?.[m] || 0)).toLocaleString('es-AR') }}</span>
+              </div>
+            </template>
             <div v-if="(cajaActual.billeteraGastos || 0) > 0" class="flex justify-between text-red-400">
               <span>Gastos digitales</span>
               <span>-${{ cajaActual.billeteraGastos.toLocaleString('es-AR') }}</span>
@@ -449,7 +493,7 @@
         >
           <div>
             <p class="font-body text-sm text-gray-900">{{ formatFechaHora(c.fecha_apertura) }}</p>
-            <p class="font-body text-xs text-gray-400">{{ c.usuario || 'Sin responsable' }}</p>
+            <p class="font-body text-xs text-gray-400">{{ nombreCorto(c.usuario) || 'Sin responsable' }}<template v-if="c.cerrada_por && c.cerrada_por !== c.usuario"> · la cerró {{ nombreCorto(c.cerrada_por) }}</template></p>
           </div>
           <div class="text-right flex items-center gap-2">
             <span class="px-2 py-0.5 rounded-full text-xs font-body"
@@ -522,6 +566,16 @@
             </div>
 
             <!-- Movimientos -->
+            <div v-if="historialDetalle.totalCobros > 0" class="mb-4 bg-amber-50 rounded-xl p-3 font-body text-sm">
+              <div class="flex justify-between"><span class="text-gray-600">Cobros de fiado</span><span class="font-semibold text-amber-700">+${{ historialDetalle.totalCobros.toLocaleString('es-AR') }}</span></div>
+            </div>
+            <div v-if="historialDetalle.anulaciones?.length" class="mb-4 bg-red-50 border border-red-100 rounded-xl p-3">
+              <h3 class="font-display text-sm font-semibold text-red-700 mb-2">Anulaciones y cambios</h3>
+              <div v-for="a in historialDetalle.anulaciones" :key="a.id" class="font-body text-xs text-gray-700 py-1 border-b border-red-100 last:border-0">
+                <span class="font-semibold">{{ textoAccion(a) }}</span> · {{ formatHora(a.createdAt) }} · {{ nombreCorto(a.usuario) }}
+                <span v-if="a.motivo" class="block text-gray-500">Motivo: {{ a.motivo }}</span>
+              </div>
+            </div>
             <div v-if="historialDetalle.movimientos?.length" class="mb-4">
               <h3 class="font-display text-sm font-semibold text-gray-700 mb-2">Movimientos manuales</h3>
               <div class="space-y-1">
@@ -651,7 +705,19 @@ const resumenCierre   = ref(null)
 const historialDetalle = ref(null)
 const cargandoDetalle  = ref(false)
 
-const apertura = ref({ saldo_inicial: 0, saldo_billetera_inicial: 0, usuario: '' })
+const apertura = ref({ saldo_inicial: 0, saldo_billetera_inicial: 0 })
+const usuarioActual = localStorage.getItem('ceketo_admin') || ''
+const abiertas = ref([])
+const otrasAbiertas = computed(() => abiertas.value.filter(a => a.caja.id !== cajaActual.value?.caja?.id))
+const nombreCorto = u => (u || '').split('@')[0]
+const ACCIONES = { venta_anulada: 'Venta anulada', venta_medio_pago: 'Cambio de medio de pago', movimiento_caja_borrado: 'Movimiento de caja borrado' }
+function textoAccion(a) {
+  const base = ACCIONES[a.accion] || a.accion
+  const monto = a.monto != null ? ` · $${Math.round(a.monto).toLocaleString('es-AR')}` : ''
+  if (a.accion === 'venta_medio_pago' && a.detalle) return `${base} de la venta #${a.entidad_id}: ${metodoLabel(a.detalle.antes?.metodo_pago)} → ${metodoLabel(a.detalle.despues?.metodo_pago)}${monto}`
+  if (a.accion === 'movimiento_caja_borrado' && a.detalle) return `${base}: ${a.detalle.concepto}${monto}`
+  return `${base} #${a.entidad_id}${monto}${a.detalle?.cobro && a.detalle.cobro !== a.usuario ? ` (la había cobrado ${nombreCorto(a.detalle.cobro)})` : ''}`
+}
 const arqueo   = ref({ efectivo: null, billetera: null, nota: '' })
 const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
 const nuevoMov = ref({ tipo: 'ingreso', concepto: '', monto: null, medio: 'efectivo', fecha: hoy })
@@ -708,11 +774,13 @@ function resetNuevoMov() {
 async function cargar() {
   cargando.value = true
   try {
-    const [{ data: actual }, { data: hist }] = await Promise.all([
+    const [{ data: actual }, { data: hist }, { data: abiertasAhora }] = await Promise.all([
       axios.get('/api/caja/actual'),
       axios.get('/api/caja/historial'),
+      axios.get('/api/caja/abiertas'),
     ])
     cajaActual.value = actual
+    abiertas.value = abiertasAhora
     historial.value  = hist.filter(c => c.estado === 'cerrada').slice(0, 10)
     arqueo.value = { efectivo: null, billetera: null, nota: '' }
   } catch {}
@@ -726,9 +794,8 @@ async function abrirCaja() {
     await axios.post('/api/caja/abrir', {
       saldo_inicial:           apertura.value.saldo_inicial || 0,
       saldo_billetera_inicial: apertura.value.saldo_billetera_inicial || 0,
-      usuario:                 apertura.value.usuario || undefined,
     })
-    apertura.value = { saldo_inicial: 0, saldo_billetera_inicial: 0, usuario: '' }
+    apertura.value = { saldo_inicial: 0, saldo_billetera_inicial: 0 }
     await cargar()
   } catch (err) {
     errorApertura.value = err.response?.data?.error || 'Error al abrir la caja'
@@ -759,11 +826,15 @@ async function agregarMovimiento() {
 }
 
 async function eliminarMovimiento(mov) {
-  if (!confirm(`¿Eliminar movimiento "${mov.concepto}"?`)) return
+  const motivo = prompt(`¿Por qué se borra el movimiento "${mov.concepto}"? (queda registrado)`)
+  if (motivo === null) return
+  if (motivo.trim().length < 3) return alert('Escribí el motivo para poder borrarlo')
   try {
-    await axios.delete(`/api/caja/${cajaActual.value.caja.id}/movimiento/${mov.id}`)
+    await axios.delete(`/api/caja/${cajaActual.value.caja.id}/movimiento/${mov.id}`, { data: { motivo: motivo.trim() } })
     await cargar()
-  } catch {}
+  } catch (err) {
+    alert(err.response?.data?.error || 'No se pudo borrar el movimiento')
+  }
 }
 
 async function cerrarCaja() {
@@ -869,7 +940,7 @@ function descargarPDFHistorialDetalle() {
   const fecha = new Date(c.caja.fecha_apertura).toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
   html2pdf().set({
     margin: [8, 8, 8, 8],
-    filename: `caja-${c.caja.id}-ceketo-${fecha}.pdf`,
+    filename: `caja-${c.caja.id}-minimarket-pdp-${fecha}.pdf`,
     image: { type: 'jpeg', quality: 0.98 },
     html2canvas: { scale: 2, useCORS: true, logging: false },
     jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
@@ -907,7 +978,7 @@ function descargarExcelHistorialDetalle() {
   }
 
   const fecha = new Date(c.caja.fecha_apertura).toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
-  XLSX.writeFile(wb, `caja-${c.caja.id}-ceketo-${fecha}.xlsx`)
+  XLSX.writeFile(wb, `caja-${c.caja.id}-minimarket-pdp-${fecha}.xlsx`)
 }
 
 const METODOS_ORDEN = ['efectivo', 'transferencia', 'qr', 'debito', 'credito', 'cuenta_corriente', 'sin_metodo']
@@ -1017,7 +1088,7 @@ function descargarPDF() {
   const fecha = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
   html2pdf().set({
     margin: [8, 8, 8, 8],
-    filename: `caja-ceketo-${fecha}.pdf`,
+    filename: `caja-minimarket-pdp-${fecha}.pdf`,
     image: { type: 'jpeg', quality: 0.98 },
     html2canvas: { scale: 2, useCORS: true, logging: false },
     jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
@@ -1072,7 +1143,7 @@ function descargarExcel() {
   }
 
   const fecha = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
-  XLSX.writeFile(wb, `caja-ceketo-${fecha}.xlsx`)
+  XLSX.writeFile(wb, `caja-minimarket-pdp-${fecha}.xlsx`)
 }
 
 onMounted(cargar)

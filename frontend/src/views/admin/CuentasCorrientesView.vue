@@ -243,7 +243,7 @@
           </div>
           <div>
             <label class="block font-body text-xs text-gray-500 uppercase tracking-wider mb-2">Concepto *</label>
-            <input v-model="modalMov.concepto" type="text" :placeholder="modalMov.tipo === 'cargo' ? 'Ej: Pedido semanal, Pan keto...' : 'Ej: Abono parcial, Pago total...'" class="input-cc w-full" />
+            <input v-model="modalMov.concepto" type="text" :placeholder="modalMov.tipo === 'cargo' ? 'Ej: Gaseosa, hielo...' : 'Ej: Abono parcial, Pago total...'" class="input-cc w-full" />
           </div>
 
           <!-- Selector de productos (solo cargo de cliente) -->

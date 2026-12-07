@@ -1,32 +1,29 @@
 import { Router } from 'express'
 import { Op } from 'sequelize'
 import multer from 'multer'
-import { dirname, join, extname } from 'path'
-import { fileURLToPath } from 'url'
-import { existsSync, unlinkSync } from 'fs'
+import { sequelize } from '../database.js'
 import Gasto from '../models/Gasto.js'
+import GastoArchivo from '../models/GastoArchivo.js'
 import { requireAuth } from './auth.js'
+import { cajaParaHoy } from '../utils/cajas.js'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
 const router = Router()
 router.use(requireAuth)
 
+// Rubros del minimarket. 'Materia Prima' y 'Packaging' (de la fábrica) siguen existiendo en la base
+// para no romper registros viejos, pero no se ofrecen ni se aceptan en gastos nuevos.
 const CATEGORIAS = [
-  'Materia Prima', 'Alquiler', 'Servicios',
-  'Sueldos', 'Mantenimiento', 'Packaging', 'Mercadería para reventa', 'Otros',
+  'Mercadería para reventa', 'Alquiler', 'Servicios', 'Sueldos', 'Mantenimiento', 'Otros',
 ]
 
-// Multer — comprobantes
-const storage = multer.diskStorage({
-  destination: join(__dirname, '../public/uploads/comprobantes'),
-  filename: (req, file, cb) => {
-    const ext  = extname(file.originalname).toLowerCase()
-    const name = `comp_${Date.now()}${ext}`
-    cb(null, name)
-  },
-})
+// Comprobantes: en memoria y a la base (gasto_archivos). El disco de Render se borra en cada reinicio.
+const urlComprobante = id => `/api/gastos/${id}/comprobante`
+async function guardarArchivo(gastoId, file, transaction) {
+  await GastoArchivo.destroy({ where: { gasto_id: gastoId }, transaction })
+  await GastoArchivo.create({ gasto_id: gastoId, mime: file.mimetype, nombre: (file.originalname || '').slice(0, 200), datos: file.buffer }, { transaction })
+}
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   fileFilter: (req, file, cb) => {
     const ok = /image\/(jpeg|png|webp)|application\/pdf/.test(file.mimetype)
     ok ? cb(null, true) : cb(new Error('Solo imágenes o PDF'))
@@ -54,6 +51,19 @@ router.get('/', async (req, res) => {
       order: [['fecha', 'DESC'], ['id', 'DESC']],
     })
     res.json(gastos)
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
+// ── GET /api/gastos/:id/comprobante ──────────────────────────────
+router.get('/:id/comprobante', async (req, res) => {
+  try {
+    const a = await GastoArchivo.findByPk(req.params.id)
+    if (!a) return res.status(404).json({ error: 'Este gasto no tiene comprobante guardado' })
+    res.set('Content-Type', a.mime)
+    res.set('Content-Disposition', `inline; filename="${(a.nombre || 'comprobante').replace(/[^\w.-]/g, '_')}"`)
+    res.send(a.datos)
   } catch (err) {
     res.status(500).json({ error: err.message })
   }
@@ -102,27 +112,34 @@ router.post('/', upload.single('comprobante'), async (req, res) => {
     if (!CATEGORIAS.includes(categoria))
       return res.status(400).json({ error: 'Categoría inválida' })
 
-    const comprobante = req.file
-      ? `/uploads/comprobantes/${req.file.filename}`
-      : null
-
     const montoNum     = parseFloat(monto)
     const esFactura    = es_factura === 'true' || es_factura === true
     const alicuota     = esFactura && alicuota_iva ? parseFloat(alicuota_iva) : null
     const ivaMonto     = alicuota ? parseFloat((montoNum * alicuota / (100 + alicuota)).toFixed(2)) : null
 
     const METODOS_VALIDOS = ['efectivo', 'transferencia', 'debito', 'credito', 'qr']
-    const gasto = await Gasto.create({
-      fecha, categoria, descripcion,
-      monto: montoNum,
-      proveedor: proveedor || null,
-      comprobante,
-      metodo_pago: metodo_pago && METODOS_VALIDOS.includes(metodo_pago) ? metodo_pago : null,
-      es_factura: esFactura,
-      alicuota_iva: alicuota,
-      iva_monto: ivaMonto,
-    })
-    res.status(201).json(gasto)
+    const t = await sequelize.transaction()
+    try {
+      // Si se paga hoy y quien lo carga tiene la caja abierta, la plata sale de su caja
+      const caja_id = await cajaParaHoy(req, fecha, { transaction: t })
+      const gasto = await Gasto.create({
+        fecha, categoria, descripcion,
+        monto: montoNum,
+        proveedor: proveedor || null,
+        comprobante: null,
+        metodo_pago: metodo_pago && METODOS_VALIDOS.includes(metodo_pago) ? metodo_pago : null,
+        es_factura: esFactura,
+        alicuota_iva: alicuota,
+        iva_monto: ivaMonto,
+        caja_id, usuario: req.admin?.usuario || null,
+      }, { transaction: t })
+      if (req.file) {
+        await guardarArchivo(gasto.id, req.file, t)
+        await gasto.update({ comprobante: urlComprobante(gasto.id) }, { transaction: t })
+      }
+      await t.commit()
+      res.status(201).json(gasto)
+    } catch (e) { await t.rollback(); throw e }
   } catch (err) {
     res.status(500).json({ error: err.message })
   }
@@ -140,10 +157,7 @@ router.put('/:id', upload.single('comprobante'), async (req, res) => {
       return res.status(400).json({ error: 'Categoría inválida' })
     const METODOS_VALIDOS = ['efectivo', 'transferencia', 'debito', 'credito', 'qr']
 
-    if (req.file && gasto.comprobante) {
-      const old = join(__dirname, '../public', gasto.comprobante)
-      if (existsSync(old)) unlinkSync(old)
-    }
+    if (req.file) await guardarArchivo(gasto.id, req.file)
 
     const montoNum  = monto ? parseFloat(monto) : gasto.monto
     const esFactura = es_factura !== undefined ? (es_factura === 'true' || es_factura === true) : gasto.es_factura
@@ -156,7 +170,7 @@ router.put('/:id', upload.single('comprobante'), async (req, res) => {
       descripcion:  descripcion || gasto.descripcion,
       monto:        montoNum,
       proveedor:    proveedor !== undefined ? (proveedor || null) : gasto.proveedor,
-      comprobante:  req.file ? `/uploads/comprobantes/${req.file.filename}` : gasto.comprobante,
+      comprobante:  req.file ? urlComprobante(gasto.id) : gasto.comprobante,
       metodo_pago:  metodo_pago !== undefined ? (METODOS_VALIDOS.includes(metodo_pago) ? metodo_pago : null) : gasto.metodo_pago,
       es_factura:   esFactura,
       alicuota_iva: alicuota,
@@ -175,12 +189,7 @@ router.delete('/:id', async (req, res) => {
     if (!gasto) return res.status(404).json({ error: 'Gasto no encontrado' })
     if (gasto.compra_id) return res.status(400).json({ error: `Este gasto es de la compra #${gasto.compra_id}: se borra anulando la compra en Compras` })
 
-    // Borrar comprobante del disco
-    if (gasto.comprobante) {
-      const filePath = join(__dirname, '../public', gasto.comprobante)
-      if (existsSync(filePath)) unlinkSync(filePath)
-    }
-
+    await GastoArchivo.destroy({ where: { gasto_id: gasto.id } })
     await gasto.destroy()
     res.json({ ok: true })
   } catch (err) {

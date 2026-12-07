@@ -8,6 +8,7 @@ import MovimientoCuenta from '../models/MovimientoCuenta.js'
 import CuentaCorriente from '../models/CuentaCorriente.js'
 import Pedido from '../models/Pedido.js'
 import { requireAuth } from './auth.js'
+import { cajaDelUsuario, esHoy, registrar } from '../utils/cajas.js'
 
 const router = Router()
 router.use(requireAuth)
@@ -91,7 +92,15 @@ router.post('/', async (req, res) => {
   try {
     const { items, tipo = 'local', nota, metodo_pago, metodo_pago2, monto_pago2, descuento = 0, fecha, cuenta_id, costo_envio = 0, sena_aplicada = 0 } = req.body
     // items = [{ producto_id, cantidad, precio_unit }]
-    if (!items || !items.length) return res.status(400).json({ error: 'Sin items' })
+    if (!items || !items.length) { await t.rollback(); return res.status(400).json({ error: 'Sin items' }) }
+
+    // Cada venta entra en la caja abierta de quien cobra. Sin caja abierta no se cobra: así el cierre cuadra.
+    // Una venta cargada con fecha de otro día (se olvidaron de cargarla) no entra en ninguna caja.
+    let caja = null
+    if (esHoy(fecha)) {
+      caja = await cajaDelUsuario(req, { transaction: t })
+      if (!caja) throw new Error('Abrí tu caja antes de cobrar (menú Caja → Abrir caja)')
+    }
 
     let total = 0
     const itemsValidados = []
@@ -128,6 +137,7 @@ router.post('/', async (req, res) => {
       metodo_pago2: metodo_pago2 || null,
       monto_pago2: montoPago2,
       descuento: pct, costo_envio: envio, fecha: fechaVenta, sena_aplicada: sena,
+      usuario: req.admin?.usuario || null, caja_id: caja?.id || null,
     }, { transaction: t })
     await VentaItem.bulkCreate(
       itemsValidados.map(i => ({ ...i, venta_id: venta.id })),
@@ -148,14 +158,29 @@ router.post('/', async (req, res) => {
   }
 })
 
-// DELETE /api/ventas/:id  — anula la venta y repone stock
+// DELETE /api/ventas/:id { motivo } — anula la venta y repone stock.
+// La venta se borra (así no se cuenta en ningún reporte), pero antes queda registrada en la auditoría:
+// quién la anuló, cuándo, por qué y cómo era (productos, total, medio de pago, quién la había cobrado).
 router.delete('/:id', async (req, res) => {
+  const motivo = String(req.body?.motivo || '').trim()
+  if (motivo.length < 3) return res.status(400).json({ error: 'Escribí el motivo de la anulación' })
   const t = await sequelize.transaction()
   try {
     const venta = await Venta.findByPk(req.params.id, {
-      include: [{ model: VentaItem, as: 'items' }],
+      include: [{ model: VentaItem, as: 'items', include: [{ model: Producto, as: 'producto', attributes: ['id', 'nombre'] }] }],
+      transaction: t,
     })
     if (!venta) { await t.rollback(); return res.status(404).json({ error: 'Venta no encontrada' }) }
+
+    await registrar(req, {
+      accion: 'venta_anulada', entidad: 'venta', entidad_id: venta.id, caja_id: venta.caja_id,
+      motivo: motivo.slice(0, 300), monto: venta.total,
+      detalle: {
+        fecha: venta.fecha, cobro: venta.usuario, total: venta.total, descuento: venta.descuento,
+        metodo_pago: venta.metodo_pago, metodo_pago2: venta.metodo_pago2, monto_pago2: venta.monto_pago2, nota: venta.nota,
+        items: venta.items.map(i => ({ producto_id: i.producto_id, nombre: i.producto?.nombre, cantidad: i.cantidad, precio_unit: i.precio_unit, subtotal: i.subtotal })),
+      },
+    }, { transaction: t })
 
     for (const item of venta.items) {
       const producto = await Producto.findByPk(item.producto_id, { transaction: t })
@@ -185,6 +210,12 @@ router.patch('/:id', async (req, res) => {
     const { metodo_pago, metodo_pago2, monto_pago2, cuenta_id } = req.body
     const m1 = metodo_pago || venta.metodo_pago
     validarPagos(m1, metodo_pago2 || null, monto_pago2, parseFloat(venta.total))
+    const antes = { metodo_pago: venta.metodo_pago, metodo_pago2: venta.metodo_pago2, monto_pago2: venta.monto_pago2 }
+    const despues = { metodo_pago: m1, metodo_pago2: metodo_pago2 || null, monto_pago2: metodo_pago2 && monto_pago2 ? parseFloat(monto_pago2) : null }
+    if (JSON.stringify(antes) !== JSON.stringify({ ...despues, monto_pago2: despues.monto_pago2 === null ? null : despues.monto_pago2.toFixed(2) })) {
+      await registrar(req, { accion: 'venta_medio_pago', entidad: 'venta', entidad_id: venta.id, caja_id: venta.caja_id,
+        monto: venta.total, detalle: { antes, despues } }, { transaction: t })
+    }
     await venta.update({
       metodo_pago:  m1,
       metodo_pago2: metodo_pago2 || null,

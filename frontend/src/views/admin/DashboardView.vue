@@ -115,13 +115,7 @@
             class="flex items-center justify-between border-b border-gray-100 pb-3"
           >
             <div>
-              <p class="font-body text-sm text-gray-900">
-                Venta #{{ v.id }}
-                <span class="ml-2 text-xs px-1.5 py-0.5 rounded-full"
-                  :class="v.tipo === 'online' ? 'bg-purple-500/20 text-purple-300' : 'bg-teal/20 text-teal'">
-                  {{ v.tipo }}
-                </span>
-              </p>
+              <p class="font-body text-sm text-gray-900">Venta #{{ v.id }}</p>
               <p class="font-body text-xs text-gray-400">{{ formatFecha(v.fecha) }} · {{ v.items?.length }} item(s)</p>
             </div>
             <span class="font-display font-bold text-teal">${{ parseFloat(v.total).toLocaleString('es-AR') }}</span>

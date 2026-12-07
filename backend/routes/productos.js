@@ -8,6 +8,7 @@ import AjusteStock from '../models/AjusteStock.js'
 import ProductoCodigo from '../models/ProductoCodigo.js'
 import { requireAuth } from './auth.js'
 import { tienePermisoTotal } from '../middleware/roles.js'
+import { MOTIVOS_AJUSTE } from '../utils/motivosAjuste.js'
 import { normalizar, productoConCodigo, alternativosPorProducto } from '../utils/codigos.js'
 
 // ¿Ese código ya es de otro producto? (principal, interno o alternativo, con o sin ceros adelante)
@@ -130,6 +131,46 @@ router.get('/barcode/:codigo', requireAuth, async (req, res) => {
     if (!producto) return res.status(404).json({ error: 'Producto no encontrado' })
     const alt = await alternativosPorProducto([producto.id])
     res.json({ ...producto.toJSON(), codigos_alt: alt[producto.id] || [] })
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
+// GET /api/productos/inactivos — los desactivados, para poder volver a activarlos desde Productos
+router.get('/inactivos', requireAuth, async (req, res) => {
+  try {
+    const productos = await Producto.findAll({
+      where: { activo: false },
+      include: [{ model: Categoria, as: 'categoria', attributes: ['id', 'codigo', 'nombre'] }],
+      order: [['nombre', 'ASC']],
+    })
+    res.json(productos)
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
+// GET /api/productos/motivos-ajuste — los motivos que se ofrecen al ajustar stock
+router.get('/motivos-ajuste', requireAuth, (req, res) => res.json(MOTIVOS_AJUSTE))
+
+// GET /api/productos/ajustes/resumen?desde=YYYY-MM-DD&hasta=YYYY-MM-DD
+// Ajustes del período agrupados por motivo: unidades y cuánta plata representan (al costo; si no hay, al precio)
+router.get('/ajustes/resumen', requireAuth, async (req, res) => {
+  try {
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+    const desde = /^\d{4}-\d{2}-\d{2}$/.test(req.query.desde || '') ? req.query.desde : hoy.slice(0, 8) + '01'
+    const hasta = /^\d{4}-\d{2}-\d{2}$/.test(req.query.hasta || '') ? req.query.hasta : hoy
+    const filas = await sequelize.query(`
+      SELECT COALESCE(a.motivo, 'sin_motivo') AS motivo, COUNT(*) AS ajustes,
+             SUM(CASE WHEN a.diferencia < 0 THEN -a.diferencia ELSE 0 END) AS unidades_menos,
+             SUM(CASE WHEN a.diferencia > 0 THEN a.diferencia ELSE 0 END) AS unidades_mas,
+             SUM(CASE WHEN a.diferencia < 0 THEN -a.diferencia * COALESCE(p.precio_costo, p.precio, 0) ELSE 0 END) AS valor_menos,
+             SUM(CASE WHEN a.diferencia < 0 AND p.precio_costo IS NULL THEN 1 ELSE 0 END) AS sin_costo
+      FROM ajustes_stock a JOIN productos p ON p.id = a.producto_id
+      WHERE DATE(CONVERT_TZ(a.createdAt, '+00:00', '-03:00')) BETWEEN :desde AND :hasta
+      GROUP BY COALESCE(a.motivo, 'sin_motivo') ORDER BY valor_menos DESC`,
+      { replacements: { desde, hasta }, type: QueryTypes.SELECT })
+    res.json({ desde, hasta, motivos: MOTIVOS_AJUSTE, filas: filas.map(f => ({ ...f, ajustes: Number(f.ajustes), unidades_menos: Number(f.unidades_menos), unidades_mas: Number(f.unidades_mas), valor_menos: Number(f.valor_menos), sin_costo: Number(f.sin_costo) })) })
   } catch (err) {
     res.status(500).json({ error: err.message })
   }
@@ -271,11 +312,13 @@ router.put('/:id/ajuste-stock', requireAuth, async (req, res) => {
     const producto = await Producto.findByPk(req.params.id)
     if (!producto) return res.status(404).json({ error: 'Producto no encontrado' })
 
-    const { stock_nuevo, observacion } = req.body
+    const { stock_nuevo, observacion, motivo } = req.body
     // Quién hizo el ajuste: el usuario con el que inició sesión (viene en el token, no lo manda la pantalla)
     const usuario = req.admin?.usuario || null
     if (stock_nuevo === undefined || stock_nuevo === null || stock_nuevo === '')
       return res.status(400).json({ error: 'stock_nuevo es requerido' })
+    if (!MOTIVOS_AJUSTE[motivo]) return res.status(400).json({ error: 'Elegí el motivo del ajuste' })
+    if (motivo === 'otro' && !String(observacion || '').trim()) return res.status(400).json({ error: 'Con "Otro", escribí qué pasó' })
 
     const stockAnterior = producto.stock
     const stockNuevo    = parseInt(stock_nuevo)
@@ -288,6 +331,7 @@ router.put('/:id/ajuste-stock', requireAuth, async (req, res) => {
       stock_anterior: stockAnterior,
       stock_nuevo:    stockNuevo,
       diferencia,
+      motivo,
       observacion:    observacion || null,
       usuario,
     })

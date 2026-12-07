@@ -7,6 +7,7 @@ import Venta from '../models/Venta.js'
 import VentaItem from '../models/VentaItem.js'
 import Producto from '../models/Producto.js'
 import { requireAuth } from './auth.js'
+import { cajaParaHoy, registrar } from '../utils/cajas.js'
 
 const router = Router()
 router.use(requireAuth)
@@ -131,6 +132,8 @@ router.post('/:id/movimientos', async (req, res) => {
 
     let gasto_id = null
     let venta_id = null
+    // La plata que entra (cobro de un cliente) o sale (pago a un proveedor) hoy va a la caja de quien la carga
+    const caja_id = await cajaParaHoy(req, fecha, { transaction: t })
 
     // Cargo de cliente con productos → crear Venta y descontar stock
     if (cuenta.tipo === 'cliente' && tipo === 'cargo' && items && items.length) {
@@ -140,6 +143,7 @@ router.post('/:id/movimientos', async (req, res) => {
         total: monto,
         metodo_pago: 'cuenta_corriente',
         nota: `Cta. cte. — ${cuenta.nombre}${concepto ? ': ' + concepto : ''}`,
+        usuario: req.admin?.usuario || null, caja_id,
       }, { transaction: t })
 
       for (const item of items) {
@@ -162,11 +166,12 @@ router.post('/:id/movimientos', async (req, res) => {
       const METODOS_VALIDOS = ['efectivo', 'transferencia', 'debito', 'credito', 'qr']
       const gasto = await Gasto.create({
         fecha,
-        categoria: 'Materia Prima',
+        categoria: 'Mercadería para reventa',
         descripcion: `Pago cta. cte. — ${cuenta.nombre}: ${concepto}`,
         monto,
         proveedor: cuenta.nombre,
         metodo_pago: metodo_pago && METODOS_VALIDOS.includes(metodo_pago) ? metodo_pago : null,
+        caja_id, usuario: req.admin?.usuario || null,
       }, { transaction: t })
       gasto_id = gasto.id
     }
@@ -174,7 +179,8 @@ router.post('/:id/movimientos', async (req, res) => {
     const METODOS_VALIDOS = ['efectivo', 'transferencia', 'debito', 'credito', 'qr']
     const mov = await MovimientoCuenta.create(
       { cuenta_id: req.params.id, fecha, tipo, concepto, monto, gasto_id, venta_id,
-        metodo_pago: metodo_pago && METODOS_VALIDOS.includes(metodo_pago) ? metodo_pago : null },
+        metodo_pago: metodo_pago && METODOS_VALIDOS.includes(metodo_pago) ? metodo_pago : null,
+        caja_id: cuenta.tipo === 'cliente' && tipo === 'pago' ? caja_id : null },
       { transaction: t }
     )
 
@@ -202,8 +208,14 @@ router.delete('/:id/movimientos/:movId', async (req, res) => {
       await Gasto.destroy({ where: { id: mov.gasto_id }, transaction: t })
     }
 
-    // Si tenía venta asociada, revertir stock y eliminar
+    // Si tenía venta asociada, revertir stock y eliminar (queda registrado en la auditoría)
     if (mov.venta_id) {
+      const venta = await Venta.findByPk(mov.venta_id, { transaction: t })
+      await registrar(req, {
+        accion: 'venta_anulada', entidad: 'venta', entidad_id: mov.venta_id, caja_id: venta?.caja_id || null,
+        motivo: 'Se borró el cargo de la cuenta corriente', monto: mov.monto,
+        detalle: { cuenta_id: mov.cuenta_id, concepto: mov.concepto, cobro: venta?.usuario || null },
+      }, { transaction: t })
       const ventaItems = await VentaItem.findAll({ where: { venta_id: mov.venta_id }, transaction: t })
       for (const vi of ventaItems) {
         const producto = await Producto.findByPk(vi.producto_id, { transaction: t })

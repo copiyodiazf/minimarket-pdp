@@ -13,6 +13,7 @@ const MovimientoCuenta = sequelize.define('MovimientoCuenta', {
   gasto_id:   { type: DataTypes.INTEGER, allowNull: true }, // referencia al gasto auto-creado
   venta_id:   { type: DataTypes.INTEGER, allowNull: true }, // referencia a la venta auto-creada
   compra_id:  { type: DataTypes.INTEGER, allowNull: true }, // cargo generado por una compra a cuenta
+  caja_id:    { type: DataTypes.INTEGER, allowNull: true }, // caja en la que entró el cobro de un cliente
 }, { tableName: 'movimientos_cuenta', timestamps: true })
 
 CuentaCorriente.hasMany(MovimientoCuenta, { foreignKey: 'cuenta_id', as: 'movimientos' })

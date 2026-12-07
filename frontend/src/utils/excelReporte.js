@@ -269,9 +269,8 @@ function preparar(d, ctx) {
   // Ventas por día
   const porDia = {}
   for (const o of ops) {
-    const x = porDia[o.ymd] ||= { ymd: o.ymd, ops: 0, unidades: 0, local: 0, online: 0, envio: 0, total: 0, metodos: {} }
-    x.ops++; x.unidades += o.unidades; x.envio += n(o.costo_envio); x.total += n(o.total)
-    if (o.origen === 'Online') x.online += n(o.total); else x.local += n(o.total)
+    const x = porDia[o.ymd] ||= { ymd: o.ymd, ops: 0, unidades: 0, total: 0, metodos: {} }
+    x.ops++; x.unidades += o.unidades; x.total += n(o.total)
     for (const [m, v] of o.pagos) x.metodos[m] = (x.metodos[m] || 0) + v
   }
   const dias = Object.values(porDia).sort((a, b) => a.ymd.localeCompare(b.ymd))
@@ -311,50 +310,12 @@ function preparar(d, ctx) {
 
   // Libro de movimientos: ventas + gastos + movimientos manuales de caja
   const libro = [
-    ...ops.map(o => ({ fecha: o.fecha, tipo: 'Venta', origen: o.origen, concepto: `Venta ${o.id}${o.cliente && o.cliente !== '—' ? ' — ' + o.cliente : ''}`, medio: o.pagos.map(p => labelMetodo(p[0])).join(' + '), ingreso: n(o.total), egreso: 0 })),
+    ...ops.map(o => ({ fecha: o.fecha, tipo: 'Venta', origen: 'Caja', concepto: `Venta ${o.id}`, medio: o.pagos.map(p => labelMetodo(p[0])).join(' + '), ingreso: n(o.total), egreso: 0 })),
     ...(d.gastos || []).map(g => ({ fecha: g.fecha, tipo: 'Gasto', origen: g.categoria || '', concepto: g.descripcion || g.categoria || 'Gasto', medio: labelMetodo(g.metodo_pago), ingreso: 0, egreso: n(g.monto) })),
     ...((d.resumenMovimientos || {}).detalle || []).map(m => ({ fecha: m.fecha, tipo: 'Movimiento de caja', origen: m.medio === 'billetera' ? 'Billetera' : 'Efectivo', concepto: m.concepto || 'Movimiento de caja', medio: m.medio === 'billetera' ? 'Billetera' : 'Efectivo', ingreso: m.tipo === 'ingreso' ? n(m.monto) : 0, egreso: m.tipo === 'egreso' ? n(m.monto) : 0 })),
   ].sort((a, b) => fechaXL(a.fecha) - fechaXL(b.fecha))
 
   return { ops, dias, horas, dows, metodos, metodosUsados, categorias, libro }
-}
-
-// Producción: filas por producto y lote, agregadas por día, producto y categoría
-function prepararProduccion(lotes, stock) {
-  const precioDe = Object.fromEntries((stock || []).map(p => [p.codigo, n(p.precio)]))
-  const filas = (lotes || []).flatMap(l => (l.items || []).map(it => ({
-    fecha: String(l.fecha).slice(0, 10),
-    lote: String(l.lote_id || '').startsWith('fecha-') ? '' : String(l.lote_id || '').slice(0, 8),
-    nota: l.nota || '',
-    categoria: it.categoria || 'Sin categoría',
-    codigo: it.codigo || '',
-    producto: it.producto || '—',
-    cantidad: n(it.cantidad),
-    precio: it.precio != null ? n(it.precio) : (precioDe[it.codigo] ?? 0),
-  })))
-  const totU = filas.reduce((a, f) => a + f.cantidad, 0)
-  const totV = filas.reduce((a, f) => a + f.cantidad * f.precio, 0)
-  const fechas = [...new Set(filas.map(f => f.fecha))].sort()
-  const porDia = {}, porProd = {}
-  for (const f of filas) {
-    const d = porDia[f.fecha] ||= { fecha: f.fecha, lotes: new Set(), notas: new Set(), productos: {}, unidades: 0, valor: 0 }
-    if (f.lote) d.lotes.add(f.lote)
-    if (f.nota) d.notas.add(f.nota)
-    const k = f.codigo + '|' + f.producto
-    const p = d.productos[k] ||= { categoria: f.categoria, codigo: f.codigo, producto: f.producto, precio: f.precio, cantidad: 0 }
-    p.cantidad += f.cantidad; d.unidades += f.cantidad; d.valor += f.cantidad * f.precio
-    const q = porProd[k] ||= { categoria: f.categoria, codigo: f.codigo, producto: f.producto, precio: f.precio, cantidad: 0, dias: {} }
-    q.cantidad += f.cantidad
-    q.dias[f.fecha] = (q.dias[f.fecha] || 0) + f.cantidad
-  }
-  const productos = Object.values(porProd)
-  const cats = {}
-  for (const p of productos) {
-    const c = cats[p.categoria] ||= { categoria: p.categoria, productos: [], cantidad: 0, valor: 0 }
-    c.productos.push(p); c.cantidad += p.cantidad; c.valor += p.cantidad * p.precio
-  }
-  const categorias = Object.values(cats).sort((a, b) => b.cantidad - a.cantidad)
-  return { filas, totU, totV, fechas, porDia, productos, categorias, nLotes: (lotes || []).length }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -370,8 +331,7 @@ export async function generarExcelReporte(d) {
   }
   const k = d.kpis || {}
   const P = preparar(d, ctx)
-  const PR = prepararProduccion(d.lotes, d.stock)
-  const ingresos = n(k.total_con_envios)
+  const ingresos = n(k.total_con_envios)   // suma de los totales de las ventas (lo cobrado)
   const gastosTot = n(d.totalGastos)
   const neto = ingresos - gastosTot
 
@@ -382,17 +342,13 @@ export async function generarExcelReporte(d) {
   // Índice de hojas (se completa en la portada)
   const INDICE = [
     ['Estado de resultados', 'Ingresos por categoría, gastos por rubro, resultado y margen'],
-    ['Ventas por día', 'Cada día: operaciones, unidades, local/online, formas de pago y total. Días de la semana y horarios'],
+    ['Ventas por día', 'Cada día: operaciones, unidades, formas de pago y total. Días de la semana y horarios'],
     ['Ventas', 'Todas las operaciones, una por fila, con filtros'],
     ['Detalle de ventas', 'Cada producto vendido en cada operación, con filtros'],
     ['Productos vendidos', 'Ranking por categoría y por producto, con participación'],
-    ['Formas de pago', 'Montos y operaciones por forma de pago, origen y entrega'],
+    ['Formas de pago', 'Montos y operaciones por forma de pago'],
     ['Gastos', 'Gastos por rubro, forma de pago, proveedor y detalle'],
-    ['Compras', 'Compras de insumos y mercadería: por proveedor y renglón por renglón'],
-    ['Producción - resumen', 'Indicadores de producción, por categoría y por día de la semana'],
-    ['Producción por día', 'Cada día con los productos elaborados, uno por fila'],
-    ['Producción por producto', 'Unidades, días producido, promedio y máximo de cada producto'],
-    ['Producto x día', 'Cuadro de producción: un producto por fila y un día por columna'],
+    ['Compras', 'Compras de mercadería: por proveedor y renglón por renglón'],
     ['Stock', 'Stock actual por categoría, con estado, costo, margen y valor'],
     ['Caja', 'Efectivo y billetera, cajas abiertas y cerradas, movimientos manuales'],
     ['Libro de movimientos', 'Todos los ingresos y egresos en orden, con saldo acumulado'],
@@ -408,14 +364,13 @@ export async function generarExcelReporte(d) {
     seccion(ws, 'Indicadores principales')
     const unidadesVend = n(k.unidades)
     tarjetas(ws, [
-      { etiqueta: 'Ingresos totales', valor: ingresos, fmt: 'pesos', color: C.verde, detalle: `Productos $${Math.round(n(k.total)).toLocaleString('es-AR')} · Envíos $${Math.round(n(k.total_envios)).toLocaleString('es-AR')}` },
+      { etiqueta: 'Ingresos totales', valor: ingresos, fmt: 'pesos', color: C.verde, detalle: 'Lo cobrado en el período' },
       { etiqueta: 'Gastos', valor: gastosTot, fmt: 'pesos', color: C.rojo, detalle: `${(d.gastos || []).length} comprobantes` },
       { etiqueta: 'Resultado neto', valor: neto, fmt: 'pesos', color: neto >= 0 ? C.verde : C.rojo, detalle: neto >= 0 ? 'Ganancia del período' : 'Pérdida del período' },
       { etiqueta: 'Margen neto', valor: div(neto, ingresos), fmt: 'pct', color: neto >= 0 ? C.verde : C.rojo, detalle: 'Resultado sobre ingresos' },
       { etiqueta: 'Operaciones', valor: n(k.n_operaciones), fmt: 'u', color: C.verdeOsc, detalle: `${P.dias.length} días con ventas` },
       { etiqueta: 'Ticket promedio', valor: n(k.ticket_promedio), fmt: 'pesos', color: C.verdeOsc, detalle: 'Ingreso por operación' },
       { etiqueta: 'Unidades vendidas', valor: unidadesVend, fmt: 'u', color: C.naranja, detalle: `${(d.resumen || []).length} productos distintos` },
-      { etiqueta: 'Unidades producidas', valor: PR.totU, fmt: 'u', color: C.violeta, detalle: `${PR.fechas.length} días de producción` },
     ])
 
     seccion(ws, 'Lo más destacado del período')
@@ -468,9 +423,8 @@ export async function generarExcelReporte(d) {
     const unidadesCat = {}
     for (const c of P.categorias) unidadesCat[c.categoria] = c.unidades
     ;(d.por_categoria || []).forEach((c, i) => fila(ws, [`   Ventas — ${c.categoria}`, unidadesCat[c.categoria] ?? null, n(c.total), div(n(c.total), ingresos)], fm, { alt: i % 2 === 1 }))
-    fila(ws, ['   Envíos cobrados', null, n(k.total_envios), div(n(k.total_envios), ingresos)], fm)
-    const otros = ingresos - n(k.total) - n(k.total_envios)
-    if (Math.abs(otros) >= 1) fila(ws, ['   Señas de encargos y ajustes', null, otros, div(otros, ingresos)], fm)
+    const otros = ingresos - n(k.total)
+    if (Math.abs(otros) >= 1) fila(ws, ['   Ajustes y redondeos', null, otros, div(otros, ingresos)], fm)
     totalFila(ws, ['TOTAL INGRESOS', n(k.unidades), ingresos, ingresos ? 1 : 0], fm, C.verdeBanda)
 
     ws.addRow([]).height = 8
@@ -494,26 +448,26 @@ export async function generarExcelReporte(d) {
   // ── VENTAS POR DÍA ────────────────────────────────────────────────────────
   {
     const met = P.metodosUsados
-    const titulos = ['Fecha', 'Día', 'Operaciones', 'Unidades', 'Local', 'Online', ...met.map(labelMetodo), 'Envíos', 'Total del día', 'Ticket promedio']
-    const anchos = [12, 12, 12, 11, 14, 14, ...met.map(() => 14), 12, 16, 14]
+    const titulos = ['Fecha', 'Día', 'Operaciones', 'Unidades', ...met.map(labelMetodo), 'Total del día', 'Ticket promedio']
+    const anchos = [12, 12, 12, 11, ...met.map(() => 14), 16, 14]
     const ws = crearHoja(wb, ctx, 'Ventas por día', { titulo: 'VENTAS POR DÍA', tema: 'verde', anchos })
-    const fm = ['fecha', null, 'u', 'u', 'pesos', 'pesos', ...met.map(() => 'pesos'), 'pesos', 'pesos', 'pesos']
+    const fm = ['fecha', null, 'u', 'u', ...met.map(() => 'pesos'), 'pesos', 'pesos']
     const hR = encabezado(ws, titulos)
     congelar(ws, hR.number, 2)
     if (!P.dias.length) sinDatos(ws)
     const ini = ws.rowCount + 1
     P.dias.forEach((x, i) => fila(ws, [
-      fechaXL(x.ymd), diaSemana(x.ymd), x.ops, x.unidades, x.local || null, x.online || null,
-      ...met.map(m => x.metodos[m] || null), x.envio || null, x.total, div(x.total, x.ops),
+      fechaXL(x.ymd), diaSemana(x.ymd), x.ops, x.unidades,
+      ...met.map(m => x.metodos[m] || null), x.total, div(x.total, x.ops),
     ], fm, { alt: i % 2 === 1 }))
     const fin = ws.rowCount
     filtro(ws, hR.number, ini, fin, titulos.length)
     if (P.dias.length) {
       const sum = key => P.dias.reduce((a, x) => a + (typeof key === 'function' ? key(x) : x[key]), 0)
       const tOps = sum('ops'), tTot = sum('total')
-      totalFila(ws, ['TOTAL', '', tOps, sum('unidades'), sum('local'), sum('online'), ...met.map(m => sum(x => x.metodos[m] || 0)), sum('envio'), tTot, div(tTot, tOps)], fm)
+      totalFila(ws, ['TOTAL', '', tOps, sum('unidades'), ...met.map(m => sum(x => x.metodos[m] || 0)), tTot, div(tTot, tOps)], fm)
       const nd = P.dias.length
-      fila(ws, ['PROMEDIO DIARIO', '', Math.round(tOps / nd), Math.round(sum('unidades') / nd), sum('local') / nd, sum('online') / nd, ...met.map(m => sum(x => x.metodos[m] || 0) / nd), sum('envio') / nd, tTot / nd, null], fm, { negrita: true, color: C.gris })
+      fila(ws, ['PROMEDIO DIARIO', '', Math.round(tOps / nd), Math.round(sum('unidades') / nd), ...met.map(m => sum(x => x.metodos[m] || 0) / nd), tTot / nd, null], fm, { negrita: true, color: C.gris })
       ws.getCell(ws.rowCount - 1, 1).numFmt = 'General'
       ws.getCell(ws.rowCount, 1).numFmt = 'General'
     }
@@ -543,9 +497,9 @@ export async function generarExcelReporte(d) {
 
   // ── VENTAS (una operación por fila) ──────────────────────────────────────
   {
-    const titulos = ['Fecha', 'Hora', 'Día', 'N° operación', 'Origen', 'Cliente', 'Entrega', 'Forma de pago', 'Monto', '2ª forma de pago', 'Monto 2', 'Unidades', 'Desc. %', 'Envío', 'Total', 'Observación']
-    const ws = crearHoja(wb, ctx, 'Ventas', { titulo: 'VENTAS — UNA OPERACIÓN POR FILA', tema: 'verde', anchos: [12, 8, 11, 13, 10, 22, 11, 16, 13, 16, 13, 10, 9, 11, 14, 34] })
-    const fm = ['fecha', 'hora', null, 'centro', 'centro', null, 'centro', null, 'pesos', null, 'pesos', 'u', 'centro', 'pesos', 'pesos', null]
+    const titulos = ['Fecha', 'Hora', 'Día', 'N° operación', 'Forma de pago', 'Monto', '2ª forma de pago', 'Monto 2', 'Unidades', 'Desc. %', 'Total', 'Observación']
+    const ws = crearHoja(wb, ctx, 'Ventas', { titulo: 'VENTAS — UNA OPERACIÓN POR FILA', tema: 'verde', anchos: [12, 8, 11, 13, 16, 13, 16, 13, 10, 9, 14, 34] })
+    const fm = ['fecha', 'hora', null, 'centro', null, 'pesos', null, 'pesos', 'u', 'centro', 'pesos', null]
     const hR = encabezado(ws, titulos)
     congelar(ws, hR.number, 0)
     if (!P.ops.length) sinDatos(ws)
@@ -553,38 +507,38 @@ export async function generarExcelReporte(d) {
     P.ops.forEach((o, i) => {
       const [p1, p2] = o.pagos
       fila(ws, [
-        fechaXL(o.ymd), fechaXL(o.fecha), diaSemana(o.ymd), o.id, o.origen, o.cliente && o.cliente !== '—' ? o.cliente : '',
-        o.entrega, labelMetodo(p1[0]), p1[1], p2 ? labelMetodo(p2[0]) : '', p2 ? p2[1] : null,
-        o.unidades, n(o.descuento) > 0 ? `${n(o.descuento)}%` : '', n(o.costo_envio) || null, n(o.total), o.nota || '',
+        fechaXL(o.ymd), fechaXL(o.fecha), diaSemana(o.ymd), o.id,
+        labelMetodo(p1[0]), p1[1], p2 ? labelMetodo(p2[0]) : '', p2 ? p2[1] : null,
+        o.unidades, n(o.descuento) > 0 ? `${n(o.descuento)}%` : '', n(o.total), o.nota || '',
       ], fm, { alt: i % 2 === 1 })
     })
     const fin = ws.rowCount
     filtro(ws, hR.number, ini, fin, titulos.length)
     if (P.ops.length) {
       ws.addRow([]).height = 6
-      totalFila(ws, ['TOTAL', '', '', `${P.ops.length} oper.`, '', '', '', '', null, '', null, P.ops.reduce((a, o) => a + o.unidades, 0), '', n(k.total_envios), ingresos, ''], fm)
-      seccion(ws, 'Cómo usar esta hoja', 'Usá las flechas de los encabezados para filtrar por fecha, origen, forma de pago, etc. El total de abajo es el del período completo (no cambia al filtrar).')
+      totalFila(ws, ['TOTAL', '', '', `${P.ops.length} oper.`, '', null, '', null, P.ops.reduce((a, o) => a + o.unidades, 0), '', ingresos, ''], fm)
+      seccion(ws, 'Cómo usar esta hoja', 'Usá las flechas de los encabezados para filtrar por fecha, forma de pago, etc. El total de abajo es el del período completo (no cambia al filtrar).')
     }
   }
 
   // ── DETALLE DE VENTAS (un producto por fila) ─────────────────────────────
   {
-    const titulos = ['Fecha', 'Hora', 'N° operación', 'Origen', 'Categoría', 'Código', 'Producto', 'Cantidad', 'Precio unit.', 'Desc. %', 'Subtotal']
-    const ws = crearHoja(wb, ctx, 'Detalle de ventas', { titulo: 'DETALLE DE VENTAS — UN PRODUCTO POR FILA', tema: 'verde', anchos: [12, 8, 13, 10, 22, 14, 42, 10, 13, 9, 14] })
-    const fm = ['fecha', 'hora', 'centro', 'centro', null, 'centro', null, 'u', 'pesos', 'centro', 'pesos']
+    const titulos = ['Fecha', 'Hora', 'N° operación', 'Categoría', 'Código', 'Producto', 'Cantidad', 'Precio unit.', 'Desc. %', 'Subtotal']
+    const ws = crearHoja(wb, ctx, 'Detalle de ventas', { titulo: 'DETALLE DE VENTAS — UN PRODUCTO POR FILA', tema: 'verde', anchos: [12, 8, 13, 22, 14, 42, 10, 13, 9, 14] })
+    const fm = ['fecha', 'hora', 'centro', null, 'centro', null, 'u', 'pesos', 'centro', 'pesos']
     const hR = encabezado(ws, titulos)
     congelar(ws, hR.number, 0)
     const det = [...(d.detalle || [])].sort((a, b) => new Date(a.fecha) - new Date(b.fecha))
     if (!det.length) sinDatos(ws)
     const ini = ws.rowCount + 1
     det.forEach((x, i) => fila(ws, [
-      fechaXL(ymdAR(x.fecha)), fechaXL(x.fecha), x.operacion_id, x.origen, x.categoria, x.codigo, x.producto,
+      fechaXL(ymdAR(x.fecha)), fechaXL(x.fecha), x.operacion_id, x.categoria, x.codigo, x.producto,
       n(x.cantidad), n(x.precio_unit), n(x.descuento_pct) > 0 ? `${n(x.descuento_pct)}%` : '', n(x.subtotal),
     ], fm, { alt: i % 2 === 1 }))
     filtro(ws, hR.number, ini, ws.rowCount, titulos.length)
     if (det.length) {
       ws.addRow([]).height = 6
-      totalFila(ws, ['TOTAL', '', `${det.length} líneas`, '', '', '', '', det.reduce((a, x) => a + n(x.cantidad), 0), null, '', det.reduce((a, x) => a + n(x.subtotal), 0)], fm)
+      totalFila(ws, ['TOTAL', '', `${det.length} líneas`, '', '', '', det.reduce((a, x) => a + n(x.cantidad), 0), null, '', det.reduce((a, x) => a + n(x.subtotal), 0)], fm)
     }
   }
 
@@ -608,7 +562,7 @@ export async function generarExcelReporte(d) {
       ws.mergeCells(rt.number, 1, rt.number, 3)
     } else sinDatos(ws)
 
-    seccion(ws, 'Detalle por producto', 'Ordenado de mayor a menor facturación dentro de cada categoría. "Puesto" es el lugar del producto dentro de su categoría. La ganancia estimada usa el costo de la última compra (solo productos que se compran para revender).')
+    seccion(ws, 'Detalle por producto', 'Ordenado de mayor a menor facturación dentro de cada categoría. "Puesto" es el lugar del producto dentro de su categoría. La ganancia estimada usa el costo de la última compra (solo productos con compras cargadas).')
     const fm = ['centro', 'centro', null, 'u', 'pesos', 'pesos', 'pct', 'pct', 'pesos', 'pesos']
     encabezado(ws, ['Puesto', 'Código', 'Producto', 'Unidades', 'Precio prom.', 'Total', '% categoría', '% ventas', 'Costo unit.', 'Ganancia est.'])
     P.categorias.forEach(c => {
@@ -662,23 +616,6 @@ export async function generarExcelReporte(d) {
     if (totM) totalFila(ws, ['TOTAL COBRADO', '', P.ops.length, totM, 1, div(totM, P.ops.length)], fm, C.azulBanda)
     else sinDatos(ws)
     seccion(ws, null, 'Una venta con pago dividido cuenta como operación en las dos formas de pago, con el monto que se cobró en cada una.')
-
-    seccion(ws, 'Por origen de la venta')
-    const juntar12 = fx => ws.mergeCells(fx.number, 1, fx.number, 2)
-    juntar12(encabezado(ws, ['Origen', '', 'Operaciones', 'Monto', '% del total', 'Ticket promedio']))
-    for (const [i, o] of ['Local', 'Online'].entries()) {
-      const l = P.ops.filter(x => x.origen === o)
-      const t = l.reduce((a, x) => a + n(x.total), 0)
-      juntar12(fila(ws, [o === 'Local' ? 'En el local (caja)' : 'Online (web)', '', l.length, t, div(t, ingresos), div(t, l.length)], fm, { alt: i % 2 === 1 }))
-    }
-
-    seccion(ws, 'Por tipo de entrega')
-    juntar12(encabezado(ws, ['Entrega', '', 'Operaciones', 'Monto', '% del total', 'Ticket promedio']))
-    ;[...new Set(P.ops.map(x => x.entrega))].forEach((e, i) => {
-      const l = P.ops.filter(x => x.entrega === e)
-      const t = l.reduce((a, x) => a + n(x.total), 0)
-      juntar12(fila(ws, [e, '', l.length, t, div(t, ingresos), div(t, l.length)], fm, { alt: i % 2 === 1 }))
-    })
   }
 
   // ── GASTOS ────────────────────────────────────────────────────────────────
@@ -748,155 +685,50 @@ export async function generarExcelReporte(d) {
 
   // ── COMPRAS ───────────────────────────────────────────────────────────────
   {
-    const ws = crearHoja(wb, ctx, 'Compras', { titulo: 'COMPRAS', tema: 'azul', anchos: [12, 9, 24, 18, 11, 38, 11, 9, 13, 15, 16] })
+    const ws = crearHoja(wb, ctx, 'Compras', { titulo: 'COMPRAS', tema: 'azul', anchos: [12, 9, 24, 18, 38, 11, 9, 13, 15, 16] })
     const compras = d.compras || []
     if (!compras.length) sinDatos(ws, 'No hay compras cargadas en el período')
     else {
       const items = compras.flatMap(c => c.items.map(i => ({ ...i, compra: c })))
       const suma = (l, f) => l.reduce((a, x) => a + f(x), 0)
       const tot = suma(compras, c => n(c.total))
-      const tIns = suma(items.filter(i => i.tipo === 'insumo'), i => n(i.subtotal))
-      const tProd = suma(items.filter(i => i.tipo === 'producto'), i => n(i.subtotal))
       const aCuenta = suma(compras.filter(c => c.condicion === 'cuenta_corriente'), c => n(c.total))
       tarjetas(ws, [
-        { etiqueta: 'Total comprado', valor: tot, fmt: 'pesos', color: C.azul, detalle: `${compras.length} compras` },
-        { etiqueta: 'Insumos', valor: tIns, fmt: 'pesos', color: C.verde, detalle: 'Materia prima y envases' },
-        { etiqueta: 'Mercadería para reventa', valor: tProd, fmt: 'pesos', color: C.violeta, detalle: 'Productos del Market' },
-        { etiqueta: 'A cuenta', valor: aCuenta, fmt: 'pesos', color: C.naranja, detalle: `Al contado: $${Math.round(tot - aCuenta).toLocaleString('es-AR')}` },
-      ], 4, 2)
+        { etiqueta: 'Total comprado', valor: tot, fmt: 'pesos', color: C.azul, detalle: `${compras.length} compras · ${items.length} renglones` },
+        { etiqueta: 'Al contado', valor: tot - aCuenta, fmt: 'pesos', color: C.verde, detalle: 'Pagado en el momento' },
+        { etiqueta: 'A cuenta', valor: aCuenta, fmt: 'pesos', color: C.naranja, detalle: 'Queda en la cuenta del proveedor' },
+      ], 3, 2)
 
       seccion(ws, 'Por proveedor')
-      const fmP = [null, null, null, 'u', null, 'pesos', null, null, 'pesos', 'pesos', 'pct']
-      const hP = encabezado(ws, ['Proveedor', '', '', 'Compras', '', 'Insumos', '', '', 'Reventa', 'Total', '% del total'])
-      ws.mergeCells(hP.number, 1, hP.number, 3); ws.mergeCells(hP.number, 4, hP.number, 5); ws.mergeCells(hP.number, 6, hP.number, 8)
+      const fmP = [null, null, null, 'u', null, 'pesos', null, null, 'pct', null]
+      const hP = encabezado(ws, ['Proveedor', '', '', 'Compras', '', 'Total', '', '', '% del total', ''])
+      const juntar = r => { ws.mergeCells(r.number, 1, r.number, 3); ws.mergeCells(r.number, 4, r.number, 5); ws.mergeCells(r.number, 6, r.number, 8); ws.mergeCells(r.number, 9, r.number, 10) }
+      juntar(hP)
       const porProv = {}
       for (const c of compras) {
-        const x = porProv[c.proveedor] ||= { n: 0, ins: 0, prod: 0, tot: 0 }
+        const x = porProv[c.proveedor] ||= { n: 0, tot: 0 }
         x.n++; x.tot += n(c.total)
-        for (const i of c.items) x[i.tipo === 'insumo' ? 'ins' : 'prod'] += n(i.subtotal)
       }
       Object.entries(porProv).sort((a, b) => b[1].tot - a[1].tot).forEach(([p, x], i) => {
-        const rr = fila(ws, [p, '', '', x.n, '', x.ins || null, '', '', x.prod || null, x.tot, div(x.tot, tot)], fmP, { alt: i % 2 === 1 })
-        ws.mergeCells(rr.number, 1, rr.number, 3); ws.mergeCells(rr.number, 4, rr.number, 5); ws.mergeCells(rr.number, 6, rr.number, 8)
+        juntar(fila(ws, [p, '', '', x.n, '', x.tot, '', '', div(x.tot, tot), ''], fmP, { alt: i % 2 === 1 }))
       })
-      const rt = totalFila(ws, ['TOTAL', '', '', compras.length, '', tIns || null, '', '', tProd || null, tot, 1], fmP)
-      ws.mergeCells(rt.number, 1, rt.number, 3); ws.mergeCells(rt.number, 4, rt.number, 5); ws.mergeCells(rt.number, 6, rt.number, 8)
+      juntar(totalFila(ws, ['TOTAL', '', '', compras.length, '', tot, '', '', 1, ''], fmP))
 
       seccion(ws, 'Detalle renglón por renglón', 'Una fila por cada cosa comprada. Los precios son finales (con IVA).')
-      const fm = ['fecha', 'centro', null, null, 'centro', null, 'dec', 'centro', 'pesos', 'pesos', null]
-      const hD = encabezado(ws, ['Fecha', 'Compra', 'Proveedor', 'Comprobante', 'Tipo', 'Qué se compró', 'Cantidad', 'Unidad', 'Costo unit.', 'Subtotal', 'Pago'])
+      const fm = ['fecha', 'centro', null, null, null, 'dec', 'centro', 'pesos', 'pesos', null]
+      const hD = encabezado(ws, ['Fecha', 'Compra', 'Proveedor', 'Comprobante', 'Qué se compró', 'Cantidad', 'Unidad', 'Costo unit.', 'Subtotal', 'Pago'])
       const ini = ws.rowCount + 1
       const COMP = { factura_a: 'Factura A', factura_b: 'Factura B', factura_c: 'Factura C', ticket: 'Ticket', remito: 'Remito', sin_comprobante: '—' }
       items.forEach((i, k) => fila(ws, [
         fechaXL(i.compra.fecha), `#${i.compra.id}`, i.compra.proveedor,
         `${COMP[i.compra.tipo_comprobante] || ''}${i.compra.nro_comprobante ? ' ' + i.compra.nro_comprobante : ''}`,
-        i.tipo === 'insumo' ? 'Insumo' : 'Reventa', i.descripcion, n(i.cantidad), i.unidad, n(i.costo_unitario), n(i.subtotal),
+        i.descripcion, n(i.cantidad), i.unidad, n(i.costo_unitario), n(i.subtotal),
         i.compra.condicion === 'cuenta_corriente' ? 'A cuenta' : labelMetodo(i.compra.metodo_pago),
       ], fm, { alt: k % 2 === 1 }))
-      filtro(ws, hD.number, ini, ws.rowCount, 11)
+      filtro(ws, hD.number, ini, ws.rowCount, 10)
       ws.addRow([]).height = 6
-      totalFila(ws, ['TOTAL', '', '', '', '', `${items.length} renglones`, null, '', null, tot, ''], fm)
+      totalFila(ws, ['TOTAL', '', '', '', `${items.length} renglones`, null, '', null, tot, ''], fm)
     }
-  }
-
-  // ── PRODUCCIÓN (4 hojas) ──────────────────────────────────────────────────
-  {
-    const { totU, totV, fechas, porDia, categorias, productos } = PR
-    const ordenProd = (a, b) => a.categoria.localeCompare(b.categoria) || a.producto.localeCompare(b.producto)
-
-    // Resumen
-    const ws0 = crearHoja(wb, ctx, 'Producción - resumen', { titulo: 'PRODUCCIÓN — RESUMEN', tema: 'violeta', anchos: [30, 16, 16, 18, 16, 16], apaisada: false })
-    if (!PR.filas.length) sinDatos(ws0, 'No hay producción cargada en el período')
-    else {
-      const diaMax = Object.values(porDia).sort((a, b) => b.unidades - a.unidades)[0]
-      tarjetas(ws0, [
-        { etiqueta: 'Unidades producidas', valor: totU, fmt: 'u', color: C.violeta, detalle: `${productos.length} productos distintos` },
-        { etiqueta: 'Días de producción', valor: fechas.length, fmt: 'u', color: C.violeta, detalle: `${PR.nLotes} lotes cargados` },
-        { etiqueta: 'Promedio por día', valor: Math.round(div(totU, fechas.length)), fmt: 'u', color: C.violeta, detalle: diaMax ? `Máximo: ${diaSemana(diaMax.fecha).toLowerCase()} ${fechaAR(diaMax.fecha)} (${diaMax.unidades} u.)` : '' },
-      ], 3, 2)
-      tarjetas(ws0, [{ etiqueta: 'Valor de lo producido', valor: totV, fmt: 'pesos', color: C.verde, detalle: 'A precio de venta actual' }], 3, 2)
-
-      seccion(ws0, 'Por categoría')
-      const fm = [null, 'u', 'pct', 'pesos', 'u', 'pct']
-      encabezado(ws0, ['Categoría', 'Unidades', '% del total', 'Valor a precio de venta', 'Productos', '% del valor'])
-      categorias.forEach((c, i) => fila(ws0, [c.categoria, c.cantidad, div(c.cantidad, totU), c.valor, c.productos.length, div(c.valor, totV)], fm, { alt: i % 2 === 1 }))
-      totalFila(ws0, ['TOTAL', totU, 1, totV, productos.length, 1], fm)
-
-      seccion(ws0, 'Por día de la semana')
-      const fm2 = [null, 'u', 'u', 'u', 'pct']
-      encabezado(ws0, ['Día', 'Días producidos', 'Unidades', 'Promedio por día', '% del total'])
-      ;[1, 2, 3, 4, 5, 6, 0].forEach((dow, i) => {
-        const ds = Object.values(porDia).filter(x => new Date(x.fecha + 'T12:00:00Z').getUTCDay() === dow)
-        if (!ds.length) return
-        const u = ds.reduce((a, x) => a + x.unidades, 0)
-        fila(ws0, [DIAS[dow], ds.length, u, Math.round(u / ds.length), div(u, totU)], fm2, { alt: i % 2 === 1 })
-      })
-      seccion(ws0, null, 'El valor se calcula con el precio de venta actual de cada producto (el sistema no guarda costos ni precios históricos).')
-    }
-
-    // Por día
-    const ws1 = crearHoja(wb, ctx, 'Producción por día', { titulo: 'PRODUCCIÓN POR DÍA', tema: 'violeta', anchos: [24, 12, 44, 11, 13, 15, 11] })
-    const h1 = encabezado(ws1, ['Categoría', 'Código', 'Producto', 'Cantidad', 'Precio venta', 'Valor', '% del día'])
-    congelar(ws1, h1.number)
-    if (!fechas.length) sinDatos(ws1)
-    const fm1 = [null, 'centro', null, 'u', 'pesos', 'pesos', 'pct']
-    fechas.forEach(fecha => {
-      const x = porDia[fecha]
-      const items = Object.values(x.productos).sort(ordenProd)
-      const extra = (x.lotes.size > 1 ? ` · ${x.lotes.size} lotes` : '') + (x.notas.size ? ` · Nota: ${[...x.notas].join(' / ')}` : '')
-      banda(ws1, `${diaSemana(fecha).toUpperCase()} ${fechaAR(fecha)}   ·   ${items.length} productos · ${x.unidades} unidades${extra}`)
-      items.forEach((it, i) => fila(ws1, [it.categoria, it.codigo, it.producto, it.cantidad, it.precio, it.cantidad * it.precio, div(it.cantidad, x.unidades)], fm1, { alt: i % 2 === 1 }))
-      const t = totalFila(ws1, ['', '', `Total del ${diaSemana(fecha).toLowerCase()} ${fechaAR(fecha)}`, x.unidades, null, x.valor, 1], fm1)
-      t.getCell(3).alignment = { horizontal: 'right', vertical: 'middle' }
-      ws1.addRow([]).height = 6
-    })
-    if (fechas.length) {
-      const t = totalFila(ws1, ['', '', 'TOTAL DEL PERÍODO', totU, null, totV, null], fm1, C.violetaBanda)
-      t.getCell(3).alignment = { horizontal: 'right', vertical: 'middle' }
-    }
-
-    // Por producto
-    const ws2 = crearHoja(wb, ctx, 'Producción por producto', { titulo: 'PRODUCCIÓN POR PRODUCTO', tema: 'violeta', anchos: [12, 44, 11, 12, 12, 12, 14, 11, 13, 15] })
-    const h2 = encabezado(ws2, ['Código', 'Producto', 'Unidades', 'Días producido', 'Promedio por día', 'Máximo en un día', 'Última producción', '% del total', 'Precio venta', 'Valor'])
-    congelar(ws2, h2.number)
-    if (!categorias.length) sinDatos(ws2)
-    const fm2 = ['centro', null, 'u', 'u', 'dec', 'u', 'fecha', 'pct', 'pesos', 'pesos']
-    categorias.forEach(c => {
-      banda(ws2, `${c.categoria.toUpperCase()}   ·   ${c.productos.length} productos · ${c.cantidad} unidades`)
-      c.productos.sort((a, b) => b.cantidad - a.cantidad).forEach((p, i) => {
-        const ds = Object.keys(p.dias).sort()
-        fila(ws2, [p.codigo, p.producto, p.cantidad, ds.length, div(p.cantidad, ds.length), Math.max(...Object.values(p.dias)), fechaXL(ds[ds.length - 1]), div(p.cantidad, totU), p.precio, p.cantidad * p.precio], fm2, { alt: i % 2 === 1 })
-      })
-      const t = totalFila(ws2, ['', `Subtotal ${c.categoria}`, c.cantidad, null, null, null, null, div(c.cantidad, totU), null, c.valor], fm2)
-      t.getCell(2).alignment = { horizontal: 'right', vertical: 'middle' }
-      ws2.addRow([]).height = 6
-    })
-    if (categorias.length) {
-      const t = totalFila(ws2, ['', 'TOTAL DEL PERÍODO', totU, null, null, null, null, 1, null, totV], fm2, C.violetaBanda)
-      t.getCell(2).alignment = { horizontal: 'right', vertical: 'middle' }
-    }
-
-    // Producto × día
-    const ncol = 2 + fechas.length + 1
-    const ws3 = crearHoja(wb, ctx, 'Producto x día', { titulo: 'PRODUCCIÓN — PRODUCTO × DÍA', tema: 'violeta', anchos: [20, 42, ...fechas.map(() => 7.5), 10] })
-    const h3 = encabezado(ws3, ['Categoría', 'Producto', ...fechas.map(f => `${diaSemana(f).slice(0, 3)}\n${fechaAR(f).slice(0, 5)}`), 'Total'])
-    h3.height = 34
-    congelar(ws3, h3.number, 2)
-    Object.assign(ws3.pageSetup, { fitToPage: false, scale: 75 })
-    if (!fechas.length) sinDatos(ws3)
-    const fmM = [null, null, ...fechas.map(() => 'u'), 'u']
-    let iM = 0
-    categorias.forEach(c => {
-      c.productos.slice().sort((a, b) => a.producto.localeCompare(b.producto)).forEach(p => {
-        const r = fila(ws3, [c.categoria, p.producto, ...fechas.map(f => p.dias[f] || null), p.cantidad], fmM, { alt: iM++ % 2 === 1 })
-        for (let col = 3; col < ncol; col++) {
-          const cell = r.getCell(col)
-          if (cell.value) { cell.fill = relleno(C.violetaSuave); cell.font = { size: 10, bold: true, color: { argb: 'FF' + C.violeta } } }
-        }
-        r.getCell(ncol).font = { size: 10, bold: true }
-      })
-    })
-    if (fechas.length) totalFila(ws3, ['', 'TOTAL POR DÍA', ...fechas.map(f => porDia[f].unidades), totU], fmM, C.violetaBanda)
   }
 
   // ── STOCK ─────────────────────────────────────────────────────────────────

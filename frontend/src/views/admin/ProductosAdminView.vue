@@ -44,11 +44,17 @@
           ? 'bg-teal border-teal text-white'
           : 'bg-gray-50 border-gray-200 text-gray-500 hover:border-teal'"
       >{{ f }}</button>
+      <select v-model="verEstado"
+        class="ml-auto px-3 py-2 rounded-full bg-gray-50 border border-gray-200 text-gray-700 text-sm font-body focus:outline-none focus:border-teal">
+        <option value="activos">Activos</option>
+        <option value="inactivos">Desactivados ({{ productos.filter(p => !p.activo).length }})</option>
+        <option value="todos">Todos</option>
+      </select>
       <input
         v-model="busqueda"
         type="text"
         placeholder="Buscar..."
-        class="ml-auto px-4 py-2 rounded-full bg-gray-50 border border-gray-200 text-gray-900 text-sm font-body
+        class="px-4 py-2 rounded-full bg-gray-50 border border-gray-200 text-gray-900 text-sm font-body
                focus:outline-none focus:border-teal transition-colors placeholder-gray-400"
       />
     </div>
@@ -300,7 +306,7 @@
               <span class="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all duration-300"
                 :class="modal.form.activo ? 'left-5' : 'left-0.5'"></span>
             </button>
-            <span class="font-body text-sm text-gray-500">Producto activo (visible en tienda)</span>
+            <span class="font-body text-sm text-gray-500">Producto activo (se puede vender)</span>
           </div>
 
           <!-- Imagen del producto -->
@@ -373,6 +379,15 @@ import html2pdf from 'html2pdf.js'
 import * as XLSX from 'xlsx'
 
 const productos       = ref([])
+// Los activos y también los desactivados: si no, un producto desactivado desaparecía y no se podía reactivar
+async function traerProductos() {
+  const [{ data: activos }, inactivos] = await Promise.all([
+    axios.get('/api/productos?limit=5000'),
+    axios.get('/api/productos/inactivos').then(r => r.data).catch(() => []),
+  ])
+  return [...activos, ...inactivos.map(p => ({ ...p, codigos_alt: p.codigos_alt || [] }))]
+}
+const verEstado = ref('activos')   // activos | inactivos | todos
 const categoriasLista = ref([])
 const filtroCategoria = ref('')
 const busqueda        = ref('')
@@ -408,7 +423,8 @@ const coincide = (p, q) => {
 const productosFiltrados = computed(() =>
   productos.value.filter(p => {
     const matchCat  = !filtroCategoria.value || p.categoria?.nombre === filtroCategoria.value
-    return matchCat && (!busqueda.value || coincide(p, busqueda.value))
+    const matchEstado = verEstado.value === 'todos' || (verEstado.value === 'activos' ? p.activo : !p.activo)
+    return matchCat && matchEstado && (!busqueda.value || coincide(p, busqueda.value))
   })
 )
 
@@ -546,7 +562,7 @@ async function toggleActivo(p) {
     const token = localStorage.getItem('ceketo_token')
     await axios.put(`/api/productos/${p.id}`, { activo: !p.activo }, { headers: { Authorization: `Bearer ${token}` } })
     p.activo = !p.activo
-    mostrarToast(p.activo ? '✓ Producto activado' : '✓ Producto desactivado')
+    mostrarToast(p.activo ? '✓ Producto activado' : '✓ Producto desactivado: lo encontrás en «Desactivados»')
   } catch { mostrarToast('✗ Error') }
 }
 
@@ -699,7 +715,7 @@ async function agregarMarcados() {
   try {
     const eans = [...c.marcados]
     const { data } = await axios.post('/api/catalogo/precargar', { eans })
-    const [{ data: prods }, { data: cats }] = await Promise.all([axios.get('/api/productos?limit=5000'), axios.get('/api/categorias')])
+    const [prods, { data: cats }] = await Promise.all([traerProductos(), axios.get('/api/categorias')])
     productos.value = prods
     categoriasLista.value = cats
     for (const r of c.resultados) if (c.marcados.has(r.ean)) r.cargado = true
@@ -714,7 +730,7 @@ async function precargarSurtido() {
   if (!confirm('Se van a dar de alta, con stock 0, unos 1.800 productos: todas las presentaciones de las marcas más vendidas de cada rubro (bebidas, golosinas, snacks, almacén, lácteos, asado…). Los que ya están no se tocan. ¿Seguimos?')) return
   try {
     const { data } = await axios.post('/api/catalogo/precargar', {})
-    const [{ data: prods }, { data: cats }] = await Promise.all([axios.get('/api/productos?limit=5000'), axios.get('/api/categorias')])
+    const [prods, { data: cats }] = await Promise.all([traerProductos(), axios.get('/api/categorias')])
     productos.value = prods
     categoriasLista.value = cats
     mostrarToast(data.creados ? `Se agregaron ${data.creados} productos. Ahora cargales el stock.` : 'El surtido ya estaba cargado.')
@@ -729,8 +745,8 @@ function mostrarToast(msg) {
 }
 
 onMounted(async () => {
-  const [{ data: prods }, { data: cats }] = await Promise.all([
-    axios.get('/api/productos?limit=5000'),
+  const [prods, { data: cats }] = await Promise.all([
+    traerProductos(),
     axios.get('/api/categorias'),
   ])
   productos.value      = prods
