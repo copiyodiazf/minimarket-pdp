@@ -45,7 +45,7 @@ const PERMISOS = {
     { metodos: ['POST'], ruta: /^\/insumos\/conteo$/ },   // carga inicial / conteo físico (solo cantidades)
   ],
 
-  // Ventas: mostrador, cuentas corrientes y stock.
+  // Ventas (cajero): mostrador, cuentas corrientes, stock e ingreso de mercadería.
   ventas: [
     { metodos: ['GET'], ruta: /^\/productos(\/|$|\?)/ },
     { metodos: ['PUT'], ruta: /^\/productos\/\d+\/(ajuste-stock|stock)$/ },
@@ -53,6 +53,9 @@ const PERMISOS = {
     { metodos: ['GET', 'POST', 'PATCH', 'DELETE'], ruta: /^\/ventas(\/|$|\?)/ },
     { metodos: ['GET', 'POST', 'PUT', 'DELETE'],   ruta: /^\/cuentas(\/|$|\?)/ },
     { metodos: ['GET'], ruta: /^\/catalogo(\/|$|\?)/ },   // buscar un código de barras en el catálogo
+    // Ingreso de mercadería: carga lo que llega (con costos y pago) y da de alta productos nuevos,
+    // con o sin código de barras. Anular un ingreso sigue siendo solo del administrador (lo frena compras.js).
+    { metodos: ['GET', 'POST'], ruta: /^\/compras(\/|$|\?)/ },
   ],
 }
 

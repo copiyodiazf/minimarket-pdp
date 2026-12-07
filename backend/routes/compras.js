@@ -13,7 +13,9 @@ import Categoria from '../models/Categoria.js'
 import CuentaCorriente from '../models/CuentaCorriente.js'
 import MovimientoCuenta from '../models/MovimientoCuenta.js'
 import Gasto from '../models/Gasto.js'
+import CompraArchivo from '../models/CompraArchivo.js'
 import { requireAuth } from './auth.js'
+import { productoConCodigo } from '../utils/codigos.js'
 
 // ── Compras ─────────────────────────────────────────────────────────────────
 // Una compra a un proveedor puede llevar insumos (suman stock de insumos y actualizan su costo)
@@ -31,11 +33,9 @@ const COMPROBANTES = ['factura_a', 'factura_b', 'factura_c', 'ticket', 'remito',
 const ALICUOTAS    = [10.5, 21, 27]
 const RUBRO = { insumo: 'Materia Prima', producto: 'Mercadería para reventa' }
 
+// El archivo queda en memoria y se guarda en la base (compra_archivos): el disco de Render se borra en cada reinicio.
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: join(__dirname, '../public/uploads/comprobantes'),
-    filename: (req, file, cb) => cb(null, `compra_${Date.now()}${extname(file.originalname).toLowerCase()}`),
-  }),
+  storage: multer.memoryStorage(),
   fileFilter: (req, file, cb) => {
     const ok = /image\/(jpeg|png|webp)|application\/pdf/.test(file.mimetype)
     ok ? cb(null, true) : cb(new Error('Solo imágenes o PDF'))
@@ -46,11 +46,72 @@ const upload = multer({
 const redondear = n => Math.round(n * 100) / 100
 const ivaIncluido = (monto, alic) => (alic ? redondear(monto * alic / (100 + alic)) : null)
 
-function soloAdmin(req, res, next) {
-  if (req.admin?.rol && req.admin.rol !== 'admin') return res.status(403).json({ error: 'Solo el administrador puede manejar compras' })
+// El administrador y el cajero cargan ingresos de mercadería; anular uno es solo del administrador.
+const esAdmin = req => !req.admin?.rol || req.admin.rol === 'admin'
+function puedeCargar(req, res, next) {
+  if (!esAdmin(req) && req.admin.rol !== 'ventas') return res.status(403).json({ error: 'Tu usuario no puede cargar ingresos de mercadería' })
   next()
 }
-router.use(soloAdmin)
+router.use(puedeCargar)
+
+// Código interno para un producto sin código de barras (fiambre suelto, pan, verdura): SC00001, SC00002…
+async function codigoInterno(transaction) {
+  const [[fila]] = await sequelize.query(
+    "SELECT MAX(CAST(SUBSTRING(codigo, 3) AS UNSIGNED)) AS n FROM productos WHERE codigo REGEXP '^SC[0-9]+$'", { transaction })
+  for (let n = (Number(fila?.n) || 0) + 1; ; n++) {
+    const codigo = 'SC' + String(n).padStart(5, '0')
+    if (!(await Producto.unscoped().findOne({ where: { codigo }, transaction }))) return codigo
+  }
+}
+
+// POST /api/compras/producto { ean?, nombre, categoria_id?, precio, precio_costo? }
+// Alta de un producto que llega y todavía no está cargado. Con código de barras (escaneado, venga o no del
+// catálogo) o sin código: en ese caso lleva un código interno y en la caja se busca por el nombre.
+// Nace con stock 0: el stock lo suma el ingreso cuando se registra.
+router.post('/producto', async (req, res) => {
+  const t = await sequelize.transaction()
+  try {
+    const ean = String(req.body?.ean || '').replace(/\D/g, '')
+    const nombre = String(req.body?.nombre || '').trim().replace(/\s+/g, ' ').slice(0, 200)
+    const precio = Math.round(Number(req.body?.precio) * 100) / 100
+    if (!nombre) throw new Error('Poné el nombre del producto')
+    if (!(precio > 0)) throw new Error('Poné el precio de venta')
+    if (ean && ean.length < 6) throw new Error('El código de barras parece incompleto')
+    if (ean) {
+      const ya = await productoConCodigo(ean, { transaction: t })
+      if (ya) { await t.rollback(); return res.status(409).json({ error: `Ese código ya es de «${ya.nombre}»`, producto: ya }) }
+    }
+    const categoria = req.body?.categoria_id ? await Categoria.findByPk(req.body.categoria_id, { transaction: t }) : null
+    const costo = Number(req.body?.precio_costo)
+    const p = await Producto.create({
+      codigo: ean || await codigoInterno(t), codigo_barras: ean || null, nombre,
+      categoria_id: categoria?.id || null, precio, stock: 0, activo: true,
+      ...(costo > 0 ? { precio_costo: costo } : {}),
+    }, { transaction: t })
+    await t.commit()
+    const creado = await Producto.unscoped().findByPk(p.id, {
+      attributes: ['id', 'codigo', 'codigo_barras', 'nombre', 'precio', 'stock', 'precio_costo', 'categoria_id'],
+      include: [{ model: Categoria, as: 'categoria', attributes: ['id', 'codigo', 'nombre'] }],
+    })
+    res.status(201).json(creado)
+  } catch (err) {
+    await t.rollback()
+    res.status(400).json({ error: err.message })
+  }
+})
+
+// GET /api/compras/:id/comprobante — la foto o el PDF del remito/factura
+router.get('/:id/comprobante', async (req, res) => {
+  try {
+    const a = await CompraArchivo.findByPk(req.params.id)
+    if (!a) return res.status(404).json({ error: 'Esta compra no tiene comprobante guardado' })
+    res.set('Content-Type', a.mime)
+    res.set('Content-Disposition', `inline; filename="${(a.nombre || 'comprobante').replace(/[^\w.-]/g, '_')}"`)
+    res.send(a.datos)
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
 
 // GET /api/compras/catalogo — lo que se puede comprar: insumos y productos (con costo actual)
 router.get('/catalogo', async (req, res) => {
@@ -59,7 +120,7 @@ router.get('/catalogo', async (req, res) => {
       Insumo.findAll({ where: { activo: true }, order: [['nombre', 'ASC']] }),
       Producto.unscoped().findAll({
         where: { activo: true },
-        attributes: ['id', 'codigo', 'nombre', 'precio', 'stock', 'precio_costo', 'categoria_id'],
+        attributes: ['id', 'codigo', 'codigo_barras', 'nombre', 'precio', 'stock', 'precio_costo', 'categoria_id'],
         include: [{ model: Categoria, as: 'categoria', attributes: ['id', 'codigo', 'nombre'] }],
         order: [['nombre', 'ASC']],
       }),
@@ -139,9 +200,15 @@ router.post('/', upload.single('comprobante'), async (req, res) => {
       condicion: d.condicion, metodo_pago: d.condicion === 'contado' ? d.metodo_pago : null,
       alicuota_iva: alic, iva_monto: ivaIncluido(total, alic), total,
       nota: (d.nota || '').trim() || null,
-      comprobante: req.file ? `/uploads/comprobantes/${req.file.filename}` : null,
+      comprobante: null,
       usuario,
     }, { transaction: t })
+    if (req.file) {
+      await CompraArchivo.create({
+        compra_id: compra.id, mime: req.file.mimetype, nombre: (req.file.originalname || '').slice(0, 200), datos: req.file.buffer,
+      }, { transaction: t })
+      await compra.update({ comprobante: `/api/compras/${compra.id}/comprobante` }, { transaction: t })
+    }
     const ref = `Compra #${compra.id} — ${cuenta.nombre}`
 
     // ── Stock y costos ──
@@ -202,6 +269,7 @@ function redondear3(n) { return Math.round(n * 1000) / 1000 }
 
 // POST /api/compras/:id/anular — revierte stock, costos, gasto y cargo. La compra queda en el historial como anulada.
 router.post('/:id/anular', async (req, res) => {
+  if (!esAdmin(req)) return res.status(403).json({ error: 'Solo el administrador puede anular un ingreso' })
   const t = await sequelize.transaction()
   try {
     const compra = await Compra.findByPk(req.params.id, { include: [{ model: CompraItem, as: 'items' }], transaction: t, lock: t.LOCK.UPDATE })

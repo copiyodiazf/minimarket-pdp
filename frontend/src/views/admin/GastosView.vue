@@ -108,6 +108,7 @@
                 v-if="g.comprobante"
                 :href="g.comprobante"
                 target="_blank"
+                @click="abrirComprobante($event, g.comprobante)"
                 class="inline-flex items-center gap-1 text-xs text-teal hover:underline font-body"
                 :title="g.comprobante.endsWith('.pdf') ? 'Ver PDF' : 'Ver imagen'"
               >
@@ -229,7 +230,7 @@
               <!-- Preview del comprobante existente -->
               <div v-if="modal.comprobante_actual && !modal.archivo" class="mb-2 flex items-center gap-3 bg-gray-50 rounded-xl px-4 py-3">
                 <span>{{ modal.comprobante_actual.endsWith('.pdf') ? '📄' : '🖼️' }}</span>
-                <a :href="modal.comprobante_actual" target="_blank" class="text-teal text-sm hover:underline font-body truncate">
+                <a :href="modal.comprobante_actual" target="_blank" @click="abrirComprobante($event, modal.comprobante_actual)" class="text-teal text-sm hover:underline font-body truncate">
                   Ver comprobante actual
                 </a>
                 <button @click="modal.comprobante_actual = null" class="ml-auto text-gray-400 hover:text-red-400 text-xs">✕</button>
@@ -338,6 +339,22 @@ import { ref, computed, onMounted } from 'vue'
 import axios from 'axios'
 import html2pdf from 'html2pdf.js'
 import * as XLSX from 'xlsx'
+
+// Los comprobantes de un ingreso de mercadería están guardados en la base (/api/compras/:id/comprobante)
+// y se piden con la sesión: un link común no manda el token. Los demás son archivos y se abren como siempre.
+async function abrirComprobante(ev, ruta) {
+  if (!ruta?.startsWith('/api/')) return
+  ev.preventDefault()
+  const pestaña = window.open('', '_blank')
+  try {
+    const { data } = await axios.get(ruta, { responseType: 'blob' })
+    const url = URL.createObjectURL(data)
+    if (pestaña) pestaña.location.href = url; else window.open(url, '_blank')
+  } catch {
+    pestaña?.close()
+    alert('No se pudo abrir el comprobante')
+  }
+}
 
 const gastos         = ref([])
 const categorias     = ref([])

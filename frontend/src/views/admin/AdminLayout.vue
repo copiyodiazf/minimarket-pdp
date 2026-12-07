@@ -113,7 +113,7 @@ const ALL_LINKS = [
   { to: '/admin/productos',  icon: '🛍️', label: 'Productos',      roles: ['admin', 'contenido'], badge: true },
   { to: '/admin/movimientos',icon: '↕️', label: 'Movimientos',    roles: ['admin'] },
   { to: '/admin/stock',      icon: '🗃️', label: 'Stock',          roles: ['admin', 'fabrica', 'ventas'], badge: true },
-  { to: '/admin/compras',    icon: '🧾', label: 'Compras',        roles: ['admin'] },
+  { to: '/admin/compras',    icon: '🧾', label: 'Ingreso de mercadería', roles: ['admin', 'ventas'] },
   { to: '/admin/gastos',     icon: '💸', label: 'Gastos',         roles: ['admin'] },
   { to: '/admin/cuentas',    icon: '🤝', label: 'Cta. Corriente',  roles: ['admin', 'ventas'] },
   { to: '/admin/caja',        icon: '🏧', label: 'Caja',            roles: ['admin'] },

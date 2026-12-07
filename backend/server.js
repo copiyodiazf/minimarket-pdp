@@ -37,6 +37,7 @@ import './models/LoteHoras.js'
 import './models/MovimientoInsumo.js'
 import './models/Compra.js'
 import './models/CompraItem.js'
+import './models/CompraArchivo.js'
 import Usuario from './models/Usuario.js'
 
 // Rutas
