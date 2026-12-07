@@ -700,7 +700,7 @@ const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } c
 
 const sesion  = k => { try { return localStorage.getItem(k) || '' } catch { return '' } }
 const usuario = sesion('ceketo_admin')
-const esAdmin = sesion('ceketo_rol') === 'admin'
+const esAdmin = ['admin', 'ventas'].includes(sesion('ceketo_rol') || 'admin')   // el cajero tiene permiso total
 
 const metodosPago = [
   { value: 'efectivo',         label: 'Efectivo',       icon: '💵' },

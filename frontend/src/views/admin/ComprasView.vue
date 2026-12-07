@@ -165,12 +165,11 @@
           class="inline-block mb-4 font-body text-sm text-teal font-semibold hover:underline">📎 Ver comprobante</button>
 
         <div v-if="detalle.estado === 'vigente'" class="border-t border-gray-100 pt-4">
-          <p v-if="!esAdmin" class="font-body text-xs text-gray-400">Si hay un error en este ingreso, avisale al administrador: él lo puede anular.</p>
-          <template v-else-if="!confirmandoAnular">
+          <template v-if="esAdmin && !confirmandoAnular">
             <button @click="confirmandoAnular = true"
               class="px-4 py-2 border border-red-200 text-red-500 rounded-xl font-body text-sm hover:bg-red-50">Anular ingreso</button>
           </template>
-          <div v-else class="bg-red-50 border border-red-200 rounded-xl p-4 font-body text-sm text-gray-700">
+          <div v-else-if="esAdmin" class="bg-red-50 border border-red-200 rounded-xl p-4 font-body text-sm text-gray-700">
             <p class="font-semibold text-red-700 mb-1">¿Anular el ingreso #{{ detalle.id }}?</p>
             <p class="mb-3">
               Se descuenta del stock lo que entró con este ingreso, los costos vuelven a los anteriores y se borra
@@ -437,7 +436,7 @@ const TZ = 'America/Argentina/Buenos_Aires'
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
 const COMPROBANTES = { remito: 'Remito', factura_a: 'Factura A', factura_b: 'Factura B', factura_c: 'Factura C', ticket: 'Ticket', sin_comprobante: 'Sin comprobante' }
 const METODOS = { efectivo: 'Efectivo', transferencia: 'Transferencia', debito: 'Débito', credito: 'Crédito', qr: 'QR' }
-const esAdmin = (localStorage.getItem('ceketo_rol') || 'admin') === 'admin'
+const esAdmin = ['admin', 'ventas'].includes(localStorage.getItem('ceketo_rol') || 'admin')   // el cajero tiene permiso total
 
 const compras = ref([])
 const proveedores = ref([])

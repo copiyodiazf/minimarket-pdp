@@ -16,6 +16,7 @@ import Gasto from '../models/Gasto.js'
 import CompraArchivo from '../models/CompraArchivo.js'
 import { requireAuth } from './auth.js'
 import { productoConCodigo } from '../utils/codigos.js'
+import { tienePermisoTotal } from '../middleware/roles.js'
 
 // ── Compras ─────────────────────────────────────────────────────────────────
 // Una compra a un proveedor puede llevar insumos (suman stock de insumos y actualizan su costo)
@@ -46,10 +47,9 @@ const upload = multer({
 const redondear = n => Math.round(n * 100) / 100
 const ivaIncluido = (monto, alic) => (alic ? redondear(monto * alic / (100 + alic)) : null)
 
-// El administrador y el cajero cargan ingresos de mercadería; anular uno es solo del administrador.
-const esAdmin = req => !req.admin?.rol || req.admin.rol === 'admin'
+// El administrador y el cajero cargan y anulan ingresos de mercadería (los dos tienen permiso total).
 function puedeCargar(req, res, next) {
-  if (!esAdmin(req) && req.admin.rol !== 'ventas') return res.status(403).json({ error: 'Tu usuario no puede cargar ingresos de mercadería' })
+  if (!tienePermisoTotal(req)) return res.status(403).json({ error: 'Tu usuario no puede cargar ingresos de mercadería' })
   next()
 }
 router.use(puedeCargar)
@@ -269,7 +269,6 @@ function redondear3(n) { return Math.round(n * 1000) / 1000 }
 
 // POST /api/compras/:id/anular — revierte stock, costos, gasto y cargo. La compra queda en el historial como anulada.
 router.post('/:id/anular', async (req, res) => {
-  if (!esAdmin(req)) return res.status(403).json({ error: 'Solo el administrador puede anular un ingreso' })
   const t = await sequelize.transaction()
   try {
     const compra = await Compra.findByPk(req.params.id, { include: [{ model: CompraItem, as: 'items' }], transaction: t, lock: t.LOCK.UPDATE })

@@ -7,6 +7,7 @@ import VentaItem from '../models/VentaItem.js'
 import AjusteStock from '../models/AjusteStock.js'
 import ProductoCodigo from '../models/ProductoCodigo.js'
 import { requireAuth } from './auth.js'
+import { tienePermisoTotal } from '../middleware/roles.js'
 import { normalizar, productoConCodigo, alternativosPorProducto } from '../utils/codigos.js'
 
 // ¿Ese código ya es de otro producto? (principal, interno o alternativo, con o sin ceros adelante)
@@ -113,7 +114,7 @@ router.get('/mas-vendidos', async (req, res) => {
 // GET /api/productos/costos  (solo admin) — precio de costo de cada producto (no sale en las rutas públicas)
 router.get('/costos', requireAuth, async (req, res) => {
   try {
-    if (req.admin?.rol && req.admin.rol !== 'admin') return res.status(403).json({ error: 'Solo el administrador' })
+    if (!tienePermisoTotal(req)) return res.status(403).json({ error: 'Tu usuario no ve los costos' })
     const costos = await Producto.unscoped().findAll({ attributes: ['id', 'precio_costo'] })
     res.json(costos)
   } catch (err) {
@@ -179,7 +180,7 @@ router.post('/', requireAuth, async (req, res) => {
       precio:  precio  ?? 0,
       stock:   stock   ?? 0,
       activo:  activo  ?? true,
-      ...((!req.admin?.rol || req.admin.rol === 'admin') && req.body.precio_costo != null && req.body.precio_costo !== ''
+      ...(tienePermisoTotal(req) && req.body.precio_costo != null && req.body.precio_costo !== ''
         ? { precio_costo: Number(req.body.precio_costo) } : {}),
     })
     const productoConCat = await Producto.findByPk(producto.id, {
@@ -224,7 +225,7 @@ router.put('/:id', requireAuth, async (req, res) => {
     if (codigo_barras !== undefined) updates.codigo_barras = codigo_barras
     if (categoria_id  !== undefined) updates.categoria_id  = categoria_id
     // costo: solo el admin (las compras lo actualizan solas; esto es para corregirlo a mano)
-    if (req.body.precio_costo !== undefined && (!req.admin?.rol || req.admin.rol === 'admin')) {
+    if (req.body.precio_costo !== undefined && tienePermisoTotal(req)) {
       updates.precio_costo = req.body.precio_costo === '' || req.body.precio_costo === null ? null : Number(req.body.precio_costo)
     }
     // stock NO se actualiza aquí — solo via /ajuste-stock o produccion

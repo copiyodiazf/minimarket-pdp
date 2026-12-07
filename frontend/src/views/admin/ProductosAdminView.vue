@@ -381,7 +381,7 @@ const toast           = ref('')
 const FORM_VACIO = () => ({ nombre: '', codigo: '', codigo_barras: '', categoria_id: '', precio: 0, precio_costo: null, stock: 0, activo: true })
 
 // Costo de compra (solo admin; no viene en las rutas públicas de productos)
-const esAdmin = localStorage.getItem('ceketo_rol') === 'admin'
+const esAdmin = ['admin', 'ventas'].includes(localStorage.getItem('ceketo_rol') || 'admin')   // el cajero tiene permiso total
 const costos  = ref({})
 const margen  = p => { const pr = Number(p.precio); return pr ? (pr - Number(costos.value[p.id])) / pr : 0 }
 async function cargarCostos() {

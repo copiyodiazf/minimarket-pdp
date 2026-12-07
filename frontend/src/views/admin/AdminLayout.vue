@@ -105,20 +105,20 @@ const sidebarOpen    = ref(false)
 const usuarioActual = localStorage.getItem('ceketo_admin') || ''
 const rolActual     = localStorage.getItem('ceketo_rol') || 'admin'
 
-const rolLabel = { admin: 'Admin', fabrica: 'Fábrica', ventas: 'Ventas', contenido: 'Contenido' }[rolActual] || 'Admin'
+const rolLabel = { admin: 'Admin', fabrica: 'Fábrica', ventas: 'Cajero', contenido: 'Contenido' }[rolActual] || 'Admin'
 
 const ALL_LINKS = [
-  { to: '/admin/dashboard',  icon: '📊', label: 'Dashboard',      roles: ['admin'] },
+  { to: '/admin/dashboard',  icon: '📊', label: 'Dashboard',      roles: ['admin', 'ventas'] },
   { to: '/admin/ventas',     icon: '🛒', label: 'Ventas',         roles: ['admin', 'ventas'] },
-  { to: '/admin/productos',  icon: '🛍️', label: 'Productos',      roles: ['admin', 'contenido'], badge: true },
-  { to: '/admin/movimientos',icon: '↕️', label: 'Movimientos',    roles: ['admin'] },
+  { to: '/admin/productos',  icon: '🛍️', label: 'Productos',      roles: ['admin', 'ventas', 'contenido'], badge: true },
+  { to: '/admin/movimientos',icon: '↕️', label: 'Movimientos',    roles: ['admin', 'ventas'] },
   { to: '/admin/stock',      icon: '🗃️', label: 'Stock',          roles: ['admin', 'fabrica', 'ventas'], badge: true },
   { to: '/admin/compras',    icon: '🧾', label: 'Ingreso de mercadería', roles: ['admin', 'ventas'] },
-  { to: '/admin/gastos',     icon: '💸', label: 'Gastos',         roles: ['admin'] },
+  { to: '/admin/gastos',     icon: '💸', label: 'Gastos',         roles: ['admin', 'ventas'] },
   { to: '/admin/cuentas',    icon: '🤝', label: 'Cta. Corriente',  roles: ['admin', 'ventas'] },
-  { to: '/admin/caja',        icon: '🏧', label: 'Caja',            roles: ['admin'] },
-  { to: '/admin/categorias',  icon: '🏷️', label: 'Categorías',     roles: ['admin'] },
-  { to: '/admin/reportes',    icon: '📈', label: 'Reportes',        roles: ['admin'] },
+  { to: '/admin/caja',        icon: '🏧', label: 'Caja',            roles: ['admin', 'ventas'] },
+  { to: '/admin/categorias',  icon: '🏷️', label: 'Categorías',     roles: ['admin', 'ventas'] },
+  { to: '/admin/reportes',    icon: '📈', label: 'Reportes',        roles: ['admin', 'ventas'] },
 ]
 
 const navLinks = computed(() => ALL_LINKS.filter(l => l.roles.includes(rolActual)))

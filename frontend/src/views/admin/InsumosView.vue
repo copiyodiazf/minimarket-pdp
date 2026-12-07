@@ -285,7 +285,7 @@ import { ref, computed, onMounted } from 'vue'
 import axios from 'axios'
 
 // Admin: todo. Fábrica: solo mirar el stock y el historial (sin costos, sin editar ni ajustar)
-const esAdmin   = localStorage.getItem('ceketo_rol') === 'admin'
+const esAdmin = ['admin', 'ventas'].includes(localStorage.getItem('ceketo_rol') || 'admin')   // el cajero tiene permiso total
 const insumos   = ref([])
 const cargando  = ref(false)
 const modal     = ref(false)

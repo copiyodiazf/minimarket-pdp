@@ -3,6 +3,7 @@ import { sequelize } from '../database.js'
 import Insumo from '../models/Insumo.js'
 import MovimientoInsumo from '../models/MovimientoInsumo.js'
 import { requireAuth } from './auth.js'
+import { tienePermisoTotal } from '../middleware/roles.js'
 
 const router = Router()
 router.use(requireAuth)
@@ -43,7 +44,7 @@ router.post('/', async (req, res) => {
         ? `Ya existe un insumo llamado "${existente.nombre}"`
         : `Ya existe "${existente.nombre}" pero está desactivado: pedile a la administración que lo active` })
     }
-    const esAdmin = !req.admin?.rol || req.admin.rol === 'admin'
+    const esAdmin = tienePermisoTotal(req)
     const insumo = await Insumo.create({
       nombre: limpio,
       unidad: unidad?.trim() || 'unidad',
@@ -106,8 +107,8 @@ router.post('/:id/ajuste', async (req, res) => {
 // Admin y Fábrica (el conteo físico lo hace la fábrica); el costo solo lo cambia el admin.
 router.post('/conteo', async (req, res) => {
   const rol = req.admin?.rol
-  if (rol && !['admin', 'fabrica'].includes(rol)) return res.status(403).json({ error: 'Tu usuario no puede cargar conteos' })
-  const puedeCosto = !rol || rol === 'admin'
+  if (rol && !['admin', 'ventas', 'fabrica'].includes(rol)) return res.status(403).json({ error: 'Tu usuario no puede cargar conteos' })
+  const puedeCosto = tienePermisoTotal(req)
   const t = await sequelize.transaction()
   try {
     const items = Array.isArray(req.body.items) ? req.body.items : []

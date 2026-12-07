@@ -1,7 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
 const FABRICA_ALLOWED = ['/admin/produccion', '/admin/stock', '/admin/insumos', '/admin/configuracion']
-const VENTAS_ALLOWED  = ['/admin/ventas', '/admin/cuentas', '/admin/stock', '/admin/compras', '/admin/configuracion']
 // Community manager: solo Productos (y su propia clave en Configuración)
 const CONTENIDO_ALLOWED = ['/admin/productos', '/admin/configuracion']
 
@@ -14,10 +13,7 @@ function requireAdmin(to, from, next) {
     const allowed = FABRICA_ALLOWED.some(p => to.path.startsWith(p))
     if (!allowed) return next('/admin/produccion')
   }
-  if (rol === 'ventas') {
-    const allowed = VENTAS_ALLOWED.some(p => to.path.startsWith(p))
-    if (!allowed) return next('/admin/ventas')
-  }
+  // 'ventas' (cajero) entra a todas las pantallas, como el administrador (07/12/2026).
   if (rol === 'contenido') {
     const allowed = CONTENIDO_ALLOWED.some(p => to.path.startsWith(p))
     if (!allowed) return next('/admin/productos')

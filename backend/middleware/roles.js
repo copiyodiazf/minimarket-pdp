@@ -45,19 +45,13 @@ const PERMISOS = {
     { metodos: ['POST'], ruta: /^\/insumos\/conteo$/ },   // carga inicial / conteo físico (solo cantidades)
   ],
 
-  // Ventas (cajero): mostrador, cuentas corrientes, stock e ingreso de mercadería.
-  ventas: [
-    { metodos: ['GET'], ruta: /^\/productos(\/|$|\?)/ },
-    { metodos: ['PUT'], ruta: /^\/productos\/\d+\/(ajuste-stock|stock)$/ },
-    { metodos: ['GET'], ruta: /^\/categorias(\/|$|\?)/ },
-    { metodos: ['GET', 'POST', 'PATCH', 'DELETE'], ruta: /^\/ventas(\/|$|\?)/ },
-    { metodos: ['GET', 'POST', 'PUT', 'DELETE'],   ruta: /^\/cuentas(\/|$|\?)/ },
-    { metodos: ['GET'], ruta: /^\/catalogo(\/|$|\?)/ },   // buscar un código de barras en el catálogo
-    // Ingreso de mercadería: carga lo que llega (con costos y pago) y da de alta productos nuevos,
-    // con o sin código de barras. Anular un ingreso sigue siendo solo del administrador (lo frena compras.js).
-    { metodos: ['GET', 'POST'], ruta: /^\/compras(\/|$|\?)/ },
-  ],
+  // Ventas (cajero): en el minimarket tiene permiso de TODO, como el administrador (decisión de José, 07/12/2026),
+  // así que no figura acá. Lo único que le queda vedado es manejar usuarios: eso lo frena routes/usuarios.js.
 }
+
+// Roles que ven y hacen todo (costos, anular, reportes…). Manejar usuarios sigue siendo solo de 'admin'.
+export const PERMISO_TOTAL = ['admin', 'ventas']
+export const tienePermisoTotal = req => !req.admin?.rol || PERMISO_TOTAL.includes(req.admin.rol)
 
 export function candadoPorRol(req, res, next) {
   const auth = req.headers.authorization
