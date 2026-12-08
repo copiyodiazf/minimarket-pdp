@@ -290,10 +290,28 @@
                 class="w-full px-4 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-gray-800 font-body text-sm focus:outline-none focus:border-teal transition-colors" />
             </div>
             <div>
-              <label class="block font-body text-xs text-gray-500 mb-1">Stock inicial</label>
+              <label class="block font-body text-xs text-gray-500 mb-1">{{ modal.modo === 'crear' ? 'Stock inicial' : 'Stock' }}</label>
               <input v-model.number="modal.form.stock" type="number" min="0" placeholder="0"
                 class="w-full px-4 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-gray-800 font-body text-sm focus:outline-none focus:border-teal transition-colors" />
             </div>
+          </div>
+
+          <!-- Editar: si cambia el stock, se guarda como ajuste con motivo (igual que en la pantalla Stock) -->
+          <div v-if="cambiaStock" class="rounded-xl border border-oro bg-oro/10 p-3 space-y-2">
+            <p class="font-body text-xs text-gray-700">
+              El stock pasa de <b>{{ modal.stockOriginal }}</b> a <b>{{ modal.form.stock }}</b>
+              ({{ difStock > 0 ? '+' : '' }}{{ difStock }}). ¿Por qué cambia? <span class="text-red-400">*</span>
+            </p>
+            <div class="grid grid-cols-2 gap-2">
+              <button v-for="(txt, k) in motivosAjuste" :key="k" type="button" @click="modal.motivo = k"
+                class="px-3 py-2 rounded-xl border-2 text-left font-body text-xs font-semibold transition-colors"
+                :class="modal.motivo === k ? 'border-teal bg-teal/10 text-teal' : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'">
+                {{ txt }}
+              </button>
+            </div>
+            <input v-model="modal.observacion" type="text"
+              :placeholder="modal.motivo === 'otro' ? 'Escribí qué pasó (obligatorio)' : 'Observación (opcional)'"
+              class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-gray-800 font-body text-xs focus:outline-none focus:border-teal transition-colors" />
           </div>
 
           <!-- Activo -->
@@ -410,6 +428,12 @@ async function cargarCostos() {
 const modal = ref({ abierto: false, modo: 'crear', productoId: null, form: FORM_VACIO(), error: '', guardando: false, imagenFile: null, imagenPreview: '', imagenActual: '' })
 const eliminarModal = ref({ abierto: false, producto: null, cargando: false })
 
+// Cambiar el stock desde "Editar" = un ajuste de stock con motivo (antes el número se descartaba sin avisar)
+const motivosAjuste = ref({})
+const cambiaStock = computed(() => modal.value.modo === 'editar' && modal.value.form.stock !== ''
+  && Number(modal.value.form.stock) !== Number(modal.value.stockOriginal))
+const difStock = computed(() => Number(modal.value.form.stock) - Number(modal.value.stockOriginal))
+
 const categoriasFiltro = computed(() => {
   const set = new Set(productos.value.map(p => p.categoria?.nombre).filter(Boolean))
   return [...set].sort()
@@ -461,6 +485,9 @@ function abrirModalEditar(p) {
     imagenFile: null,
     imagenPreview: '',
     imagenActual: p.imagen || '',
+    stockOriginal: p.stock,
+    motivo: '',
+    observacion: '',
   }
 }
 
@@ -497,6 +524,13 @@ async function guardarModal() {
     modal.value.error = 'Nombre y código son obligatorios'
     return
   }
+  const ajustarStock = cambiaStock.value
+  if (ajustarStock) {
+    const s = Number(modal.value.form.stock)
+    if (!Number.isInteger(s) || s < 0) { modal.value.error = 'El stock tiene que ser un número entero, 0 o más'; return }
+    if (!modal.value.motivo) { modal.value.error = 'Elegí por qué cambia el stock'; return }
+    if (modal.value.motivo === 'otro' && !modal.value.observacion?.trim()) { modal.value.error = 'Con "Otro", escribí qué pasó'; return }
+  }
   modal.value.guardando = true
   try {
     const token = localStorage.getItem('ceketo_token')
@@ -518,6 +552,14 @@ async function guardarModal() {
     } else {
       const { stock: _stock, ...bodySinStock } = body
       await axios.put(`/api/productos/${modal.value.productoId}`, bodySinStock, { headers: { Authorization: `Bearer ${token}` } })
+      // El stock va por la ruta de ajustes, así queda registrado quién lo cambió y por qué
+      if (ajustarStock) {
+        await axios.put(`/api/productos/${modal.value.productoId}/ajuste-stock`, {
+          stock_nuevo: Number(modal.value.form.stock),
+          motivo: modal.value.motivo,
+          observacion: modal.value.observacion?.trim() || null,
+        }, { headers: { Authorization: `Bearer ${token}` } })
+      }
       // Si se eligió una imagen nueva, subirla automáticamente a Cloudinary
       if (modal.value.imagenFile) {
         await subirImagenCloudinary(modal.value.productoId, modal.value.imagenFile, token)
@@ -528,7 +570,7 @@ async function guardarModal() {
         const { data } = await axios.get(`/api/productos/${modal.value.productoId}`)
         productos.value[idx] = data
       }
-      mostrarToast('✓ Producto actualizado')
+      mostrarToast(ajustarStock ? '✓ Producto actualizado y stock ajustado' : '✓ Producto actualizado')
     }
     if (esAdmin) await cargarCostos()
     modal.value.abierto = false
@@ -752,6 +794,8 @@ onMounted(async () => {
   productos.value      = prods
   categoriasLista.value = cats
   cargarCostos()
+  axios.get('/api/productos/motivos-ajuste', { headers: { Authorization: `Bearer ${localStorage.getItem('ceketo_token')}` } })
+    .then(r => { motivosAjuste.value = r.data }).catch(() => {})
 })
 </script>
 
