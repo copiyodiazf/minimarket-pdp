@@ -63,7 +63,9 @@
     <!-- Venta recién cobrada: el vuelto bien a la vista -->
     <div v-if="ventaOk" class="mb-4 rounded-2xl border-2 border-teal bg-teal/5 p-4 flex flex-wrap items-center gap-x-6 gap-y-2" role="status">
       <p class="font-display text-lg font-bold text-teal">✓ Venta #{{ ventaOk.id }} cobrada</p>
-      <p class="font-body text-gray-700">Total <b class="tabular-nums">{{ pesos(ventaOk.total) }}</b> · {{ metodoLabel(ventaOk.metodo) }}</p>
+      <p class="font-body text-gray-700">Total <b class="tabular-nums">{{ pesos(ventaOk.total) }}</b> ·
+        <template v-if="ventaOk.metodo2"><span class="tabular-nums">{{ metodoLabel(ventaOk.metodo) }} {{ pesos(ventaOk.monto1) }} + {{ metodoLabel(ventaOk.metodo2) }} {{ pesos(ventaOk.monto2) }}</span></template>
+        <template v-else>{{ metodoLabel(ventaOk.metodo) }}</template></p>
       <p v-if="ventaOk.vuelto > 0" class="font-body text-gray-900">Vuelto <b class="font-display text-2xl tabular-nums">{{ pesos(ventaOk.vuelto) }}</b></p>
       <div class="flex gap-2 sm:ml-auto">
         <button @click="imprimirTicket" class="px-4 py-2 bg-white border border-teal/40 text-teal rounded-xl font-body text-sm font-semibold hover:bg-teal/5">🖨️ Imprimir ticket</button>
@@ -381,6 +383,11 @@
               <span class="font-body text-gray-700">{{ vueltoCaja >= 0 ? 'Vuelto' : 'Faltan' }}</span>
               <span class="font-display text-3xl font-bold tabular-nums" :class="vueltoCaja >= 0 ? 'text-teal' : 'text-red-600'">{{ pesos(Math.abs(vueltoCaja)) }}</span>
             </div>
+            <!-- Paga una parte en efectivo y el resto por transferencia -->
+            <button v-if="faltaResto" ref="restoRef" type="button" @click="restoConTransferencia(pagaConNum)"
+              class="mt-2 w-full py-2 rounded-xl border-2 border-teal bg-white text-teal font-body text-sm font-semibold hover:bg-teal/10 tabular-nums">
+              🏦 Cobrar el resto ({{ pesos(-vueltoCaja) }}) con transferencia
+            </button>
             <p class="font-body text-[11px] text-gray-500 mt-1.5">
               <kbd :class="KBD">Enter</kbd> cobra en efectivo · vacío + <kbd :class="KBD">Enter</kbd>: otras formas de pago
             </p>
@@ -505,7 +512,13 @@
             <span class="font-body text-gray-700">Vuelto</span>
             <span class="font-display text-2xl font-bold tabular-nums" :class="vuelto >= 0 ? 'text-teal' : 'text-red-600'">{{ pesos(Math.max(vuelto, 0)) }}</span>
           </div>
-          <p v-if="dineroRecibido && vuelto < 0" class="font-body text-xs text-red-600">Faltan {{ pesos(-vuelto) }}. Si paga una parte con otro medio, usá «Dividir en dos formas de pago».</p>
+          <template v-if="dineroRecibido && vuelto < 0">
+            <p class="font-body text-xs text-red-600 tabular-nums">Faltan {{ pesos(-vuelto) }}.</p>
+            <button type="button" @click="restoConTransferencia(Number(dineroRecibido))"
+              class="w-full py-2 rounded-xl border-2 border-teal bg-white text-teal font-body text-sm font-semibold hover:bg-teal/10 tabular-nums">
+              🏦 Cobrar el resto ({{ pesos(-vuelto) }}) con transferencia
+            </button>
+          </template>
         </div>
 
         <!-- Cliente: si cualquiera de los dos medios es cuenta corriente -->
@@ -535,18 +548,42 @@
               <span class="text-lg" aria-hidden="true">{{ m.icon }}</span>{{ m.label }}
             </button>
           </div>
-          <div v-if="metodoPago2">
-            <label for="cobro-monto2" class="block font-body text-xs text-gray-600 mb-1">Monto con {{ metodoLabel(metodoPago2) }}</label>
-            <div class="flex gap-2">
-              <input id="cobro-monto2" :value="miles(montoPago2)" type="text" inputmode="numeric" autocomplete="off" placeholder="0"
-                @input="escribirMiles($event, v => { montoPago2 = v })"
-                class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border border-teal/30 text-gray-800 font-body text-sm tabular-nums focus:outline-none focus:border-teal" />
-              <button type="button" @click="montoPago2 = Math.round(totalFinal / 2)"
-                class="px-3 py-2 rounded-xl border border-teal/40 text-teal font-body text-xs font-semibold hover:bg-teal/10">Mitad</button>
+          <div v-if="metodoPago2" class="space-y-2">
+            <!-- Se escribe cualquiera de los dos montos y el otro se completa solo (suman el total) -->
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label for="cobro-monto1" class="block font-body text-xs text-gray-600 mb-1">{{ metodoLabel(metodoPagoSeleccionado) }}</label>
+                <input id="cobro-monto1" :value="miles(montoPago1)" type="text" inputmode="numeric" autocomplete="off" placeholder="0"
+                  @input="escribirMiles($event, v => { montoPago2 = v === '' ? '' : Math.max(redondear(totalFinal - v), 0) })"
+                  class="w-full px-3 py-2 rounded-xl bg-white border border-teal/30 text-gray-800 font-body text-sm tabular-nums focus:outline-none focus:border-teal" />
+              </div>
+              <div>
+                <label for="cobro-monto2" class="block font-body text-xs text-gray-600 mb-1">{{ metodoLabel(metodoPago2) }}</label>
+                <input id="cobro-monto2" :value="miles(montoPago2)" type="text" inputmode="numeric" autocomplete="off" placeholder="0"
+                  @input="escribirMiles($event, v => { montoPago2 = v })"
+                  class="w-full px-3 py-2 rounded-xl bg-white border border-teal/30 text-gray-800 font-body text-sm tabular-nums focus:outline-none focus:border-teal" />
+              </div>
             </div>
-            <p v-if="montoPago2 > 0" class="font-body text-xs text-gray-600 mt-1 tabular-nums">
-              {{ metodoLabel(metodoPagoSeleccionado) }}: {{ pesos(totalFinal - montoPago2) }} · {{ metodoLabel(metodoPago2) }}: {{ pesos(montoPago2) }}
-            </p>
+            <div class="flex items-center justify-between gap-2">
+              <p class="font-body text-xs tabular-nums" :class="montoPago2 !== '' && (montoPago2 <= 0 || montoPago2 >= totalFinal) ? 'text-red-600' : 'text-gray-500'">
+                {{ montoPago2 !== '' && (montoPago2 <= 0 || montoPago2 >= totalFinal) ? 'Cada parte tiene que ser mayor a $0' : 'Entre los dos: ' + pesos(totalFinal) }}
+              </p>
+              <button type="button" @click="montoPago2 = Math.round(totalFinal / 2)"
+                class="px-3 py-1.5 rounded-xl border border-teal/40 text-teal font-body text-xs font-semibold hover:bg-teal/10">Mitad</button>
+            </div>
+            <!-- Si una parte es en efectivo: con cuánto paga esa parte y el vuelto -->
+            <div v-if="parteEfectivo > 0" class="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <label for="cobro-recibido2" class="font-body text-xs text-gray-700">💵 El efectivo lo paga con</label>
+                <input id="cobro-recibido2" :value="miles(dineroRecibido)" type="text" inputmode="numeric" autocomplete="off" :placeholder="miles(parteEfectivo)"
+                  @input="escribirMiles($event, v => { dineroRecibido = v })" @keydown.enter.prevent="confirmarVenta"
+                  class="w-32 px-3 py-1.5 text-right rounded-xl bg-white border border-amber-300 text-gray-900 font-body text-sm font-semibold tabular-nums focus:outline-none focus:border-teal" />
+              </div>
+              <div v-if="dineroRecibido" class="flex justify-between items-baseline">
+                <span class="font-body text-sm text-gray-700">{{ vueltoDoble >= 0 ? 'Vuelto' : 'Faltan' }}</span>
+                <span class="font-display text-xl font-bold tabular-nums" :class="vueltoDoble >= 0 ? 'text-teal' : 'text-red-600'">{{ pesos(Math.abs(vueltoDoble)) }}</span>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1214,6 +1251,10 @@ const pagaConRef  = ref(null)
 const pagaConFoco = ref(false)
 const pagaConNum  = computed(() => Number(pagaCon.value) || 0)
 const vueltoCaja  = computed(() => redondear(pagaConNum.value - totalFinal.value))
+// No alcanza el efectivo: botón "Cobrar el resto con transferencia" (que se vea aunque la pantalla sea chica)
+const faltaResto  = computed(() => pagaConNum.value > 0 && vueltoCaja.value < 0 && puedeCobrar.value)
+const restoRef    = ref(null)
+watch(faltaResto, si => { if (si) nextTick(() => restoRef.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })) })
 
 function irADineroRecibido() {
   if (!carrito.value.length) { mostrarAviso('Primero pasá los productos.', 'info'); return }
@@ -1285,6 +1326,16 @@ let primerMetodoRef = null
 const usaCuentaCorriente = computed(() =>
   metodoPagoSeleccionado.value === 'cuenta_corriente' || (pagoDoble.value && metodoPago2.value === 'cuenta_corriente'))
 const vuelto = computed(() => redondear((Number(dineroRecibido.value) || 0) - totalFinal.value))
+// Pago dividido: la 1° forma es lo que falta para el total
+const montoPago1 = computed(() => montoPago2.value === '' || montoPago2.value == null ? '' : redondear(totalFinal.value - Number(montoPago2.value)))
+// Cuánto de la venta se paga en efectivo cuando está dividida (para el vuelto de esa parte)
+const parteEfectivo = computed(() => {
+  if (!pagoDoble.value || !metodoPago2.value || montoPago2.value === '') return 0
+  if (metodoPagoSeleccionado.value === 'efectivo') return Math.max(Number(montoPago1.value) || 0, 0)
+  if (metodoPago2.value === 'efectivo') return Number(montoPago2.value) || 0
+  return 0
+})
+const vueltoDoble = computed(() => redondear((Number(dineroRecibido.value) || 0) - parteEfectivo.value))
 
 // Montos redondos para el efectivo: justo, al próximo $500, $1.000, $5.000, $10.000 y $20.000
 const billetes = computed(() => {
@@ -1300,6 +1351,7 @@ const puedeConfirmar = computed(() => {
   if (usaCuentaCorriente.value && !cuentaSeleccionada.value) return false
   if (pagoDoble.value && (!metodoPago2.value || !(montoPago2.value > 0) || montoPago2.value >= totalFinal.value)) return false
   if (metodoPagoSeleccionado.value === 'efectivo' && !pagoDoble.value && dineroRecibido.value && vuelto.value < 0) return false
+  if (pagoDoble.value && parteEfectivo.value > 0 && dineroRecibido.value && vueltoDoble.value < 0) return false
   return true
 })
 
@@ -1344,6 +1396,18 @@ function alternarPagoDoble() {
   pagoDoble.value = !pagoDoble.value
   metodoPago2.value = ''
   montoPago2.value = ''
+  dineroRecibido.value = null
+}
+// "Te doy $5.000 en efectivo y el resto te lo transfiero": efectivo = lo que entrega, transferencia = lo que falta
+function restoConTransferencia(efectivo) {
+  if (!modalCobro.value) abrirCobro()
+  if (!modalCobro.value) return
+  metodoPagoSeleccionado.value = 'efectivo'
+  pagoDoble.value = true
+  metodoPago2.value = 'transferencia'
+  montoPago2.value = redondear(totalFinal.value - efectivo)
+  dineroRecibido.value = efectivo
+  nextTick(() => confirmarRef.value?.focus())
 }
 
 async function confirmarVenta() {
@@ -1351,7 +1415,9 @@ async function confirmarVenta() {
   enviandoVenta.value = true
   ventaErr.value = ''
   const items = carrito.value.map(i => ({ ...i, precio: Number(i.precio) }))
-  const recibido = metodoPagoSeleccionado.value === 'efectivo' && !pagoDoble.value ? Number(dineroRecibido.value) || 0 : 0
+  const recibido = metodoPagoSeleccionado.value === 'efectivo' && !pagoDoble.value ? Number(dineroRecibido.value) || 0
+    : parteEfectivo.value > 0 ? Number(dineroRecibido.value) || 0 : 0
+  const parteEnEfectivo = pagoDoble.value ? parteEfectivo.value : null
   try {
     const { data } = await axios.post('/api/ventas', {
       tipo:         'local',
@@ -1369,9 +1435,11 @@ async function confirmarVenta() {
       metodo_pago: metodoPagoSeleccionado.value,
       metodo_pago2: pagoDoble.value ? metodoPago2.value : null,
       monto_pago2: pagoDoble.value ? Number(montoPago2.value) : null,
-      recibido, vuelto: recibido ? redondear(recibido - data.total) : 0,
+      recibido, vuelto: recibido ? redondear(recibido - (parteEnEfectivo ?? data.total)) : 0,
     }
-    ventaOk.value = { id: data.venta_id, total: data.total, metodo: metodoPagoSeleccionado.value, vuelto: ultimaVenta.value.vuelto }
+    ventaOk.value = { id: data.venta_id, total: data.total, metodo: metodoPagoSeleccionado.value, vuelto: ultimaVenta.value.vuelto,
+      metodo2: ultimaVenta.value.metodo_pago2, monto1: ultimaVenta.value.metodo_pago2 ? redondear(data.total - ultimaVenta.value.monto_pago2) : null,
+      monto2: ultimaVenta.value.monto_pago2 }
     modalCobro.value = false
     carrito.value = []
     descuentoPct.value = 0
@@ -1491,7 +1559,7 @@ function imprimirEnNavegador(v) {
   const filas = (v.items || []).map(i => `
     <tr><td colspan="2" class="nom">${esc(i.nombre)}</td></tr>
     <tr><td class="det">${i.cantidad} x ${pesos(i.precio)}</td><td class="der">${pesos(i.precio * i.cantidad)}</td></tr>`).join('')
-  const pago = esc(metodoLabel(v.metodo_pago)) + (v.metodo_pago2 ? ` + ${esc(metodoLabel(v.metodo_pago2))} (${pesos(v.monto_pago2)})` : '')
+  const pago = esc(metodoLabel(v.metodo_pago)) + (v.metodo_pago2 ? ` (${pesos(Number(v.total) - Number(v.monto_pago2))}) + ${esc(metodoLabel(v.metodo_pago2))} (${pesos(v.monto_pago2)})` : '')
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Ticket ${v.id}</title><style>
   *{margin:0;padding:0;box-sizing:border-box}
   body{font-family:'Courier New',monospace;font-size:10px;width:48mm;padding:2mm 1mm;color:#000}

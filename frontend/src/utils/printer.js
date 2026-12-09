@@ -154,7 +154,7 @@ export async function imprimirTicketESCPOS({ id, items, subtotal, total, descuen
   partes.push(bytes(ESC, 0x21, 0x00))
 
   partes.push(separador('-'))
-  partes.push(linea(`Pago: ${METODOS[metodo_pago] || metodo_pago || '-'}`))
+  partes.push(linea(`Pago: ${METODOS[metodo_pago] || metodo_pago || '-'}${metodo_pago2 ? `: ${plata(Number(total) - Number(monto_pago2))}` : ''}`))
   if (metodo_pago2) partes.push(linea(`  + ${METODOS[metodo_pago2] || metodo_pago2}: ${plata(monto_pago2)}`))
   if (recibido > 0) partes.push(lineaCols(`Recibido ${plata(recibido)}`, `Vuelto ${plata(vuelto)}`))
 
